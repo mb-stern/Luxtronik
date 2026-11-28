@@ -3522,17 +3522,16 @@ window.SymconHeatPump = {
                 row.push(pair);
             });
             const faults=group('gFaultHistory',efficiency);
-            const faultLabel = 'Störung: ' + (fault?.active === true ? 'Aktiv' : fault?.active === false ? 'OK' : '—');
-            const canOpenHistory = fault?.active === true || currentControls.faultHistory?.available || currentControls.shutdownHistory?.available;
-            const button = canOpenHistory ? node(faults,'g',{id:'buttonFaultHistory',role:'button',tabindex:0,
-                'aria-label':faultLabel + '. Meldungen anzeigen',style:'cursor:pointer'}) : faults;
-            const faultText = node(button,'text',{id:'textFaultHistory',class:'sm',x:0,y:248},faultLabel);
-            infoTypography(faultText);
-            if (canOpenHistory) {
-                faultText.style.textDecoration = 'underline';
-                button.addEventListener('click',openFaultHistory);
-                button.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' ') openFaultHistory(event);});
-            }
+            const [faultIcon, faultLabel] = fault?.active === true ? ['⚠\uFE0E', 'Störung: Aktiv']
+                : fault?.active === false ? ['✓', 'Störung: OK'] : ['—', 'Störungsstatus nicht verfügbar'];
+            const button = node(faults,'g',{id:'buttonFaultHistory',role:'button',tabindex:0,
+                'aria-label':faultLabel + '. Meldungen anzeigen','aria-haspopup':'dialog',style:'cursor:pointer'});
+            node(button,'title',{},faultLabel);
+            node(button,'rect',{x:0,y:219,width:40,height:42,fill:'transparent'});
+            infoTypography(node(button,'text',{id:'textFaultHistory',class:'sm',x:20,y:248,
+                'text-anchor':'middle','aria-hidden':'true'},faultIcon));
+            button.addEventListener('click',openFaultHistory);
+            button.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' ') openFaultHistory(event);});
             row.push(faults);
             const bounds=row.map(el=>el.getBBox());
             const totalWidth=bounds.reduce((sum,box)=>sum+box.width,0);

@@ -1163,19 +1163,22 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
                     {'date':'16.02.24 14:35:19','code':718,'text':'Max. Aussentemp. (718)'},
                     {'date':'16.02.24 14:27:33','code':711,'text':'<img src=x onerror="window.faultInjected=true"> (711)'}]}
                 row=json.loads(json.dumps(payload))
-                row['config'].update(computedCOP='rowCOP',computedJAZ='rowJAZ')
+                row['config'].update(computedCOP='rowCOP',computedJAZ='rowJAZ',operatingStatus='rowOperatingStatus')
                 row['data']['rowCOP']={'value':5.7,'formatted':'5.7'}
                 row['data']['rowJAZ']={'value':3.3,'formatted':'3.3'}
+                row['data']['rowOperatingStatus']={'value':6,'formatted':'Heizen ext. Energiequelle'}
                 faults.evaluate('(p)=>window.handleMessage({config:p.config,data:p.data})',row)
                 shutdowns={'available':True,'source':'Java','entries':[
                     {'date':'28.11.26 11:48:13','code':None,'text':'Keine Anforderung'}]}
                 controls={'currentFault':{'active':False,'code':None},'faultHistory':history,'shutdownHistory':shutdowns}
                 faults.evaluate('(controls)=>window.handleMessage({controls})',controls)
-                assert faults.locator('#textFaultHistory').text_content()=='Störung: OK'
+                assert faults.locator('#textFaultHistory').text_content()=='✓'
+                assert faults.locator('#buttonFaultHistory title').text_content()=='Störung: OK'
                 assert faults.locator('#textLabelCOP').text_content().replace('\u00a0',' ')=='COP: 5.7'
                 assert faults.locator('#textLabelJAZ').text_content().replace('\u00a0',' ')=='JAZ: 3.3'
                 assert faults.locator('#gEfficiency #buttonFaultHistory').count()==1
                 assert faults.locator('#textHPStatus').get_attribute('y')=='185'
+                assert faults.locator('#textHPStatus').text_content()=='Heizen ext. Energiequelle'
                 assert faults.locator('#textFaultHistory').get_attribute('y')==faults.locator('#textComputedCOP').get_attribute('y')==faults.locator('#textComputedJAZ').get_attribute('y')
                 faults.locator('#buttonFaultHistory').click()
                 assert faults.locator('#wp-fault-dialog').is_visible()
@@ -1191,7 +1194,9 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
                 assert 'Keine Anforderung' in faults.locator('#wp-shutdown-list').text_content()
                 controls['currentFault']={'active':True,'code':718}
                 faults.evaluate('(controls)=>window.handleMessage({controls})',controls)
-                assert faults.locator('#textFaultHistory').text_content()=='Störung: Aktiv'
+                assert faults.locator('#textFaultHistory').text_content()=='⚠\ufe0e'
+                assert faults.locator('#buttonFaultHistory title').text_content()=='Störung: Aktiv'
+                assert faults.locator('#textHPStatus').text_content()=='Heizen ext. Energiequelle'
                 assert faults.locator('#wp-fault-current').text_content()=='Aktuelle Störung · Code 718 · Max. Aussentemp.'
                 boxes=[faults.locator(selector).bounding_box() for selector in ('#textLabelCOP','#textLabelJAZ','#textFaultHistory')]
                 assert all(a['x']+a['width']<b['x'] for a,b in zip(boxes,boxes[1:])), 'Efficiency or fault text overlaps'
@@ -1205,7 +1210,9 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
                 faults.locator('#wp-fault-close').click()
                 assert not faults.locator('#wp-fault-dialog').is_visible()
                 faults.evaluate('window.handleMessage({controls:{}})')
-                assert faults.locator('#textFaultHistory').text_content()=='Störung: —'
+                assert faults.locator('#textFaultHistory').text_content()=='—'
+                faults.locator('#buttonFaultHistory').press('Enter')
+                assert faults.locator('#wp-fault-current').text_content()=='Aktueller Störungsstatus nicht verfügbar.'
                 faults.close()
             print(json.dumps({'configuration_diagnostics_only':'PASS','fault_history_codes_and_text':'PASS','fault_text_escaping':'PASS'}))
 

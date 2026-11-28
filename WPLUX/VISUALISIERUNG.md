@@ -342,7 +342,8 @@ Kondensator und Expansionsventil. Die Mindestschrift in der gesamten Grafik
 steigt dabei moderat von 18 auf 20 SVG-Einheiten; bereits größere Texte bleiben
 unverändert. Bei breiteren Ansichten erscheinen die Bauteilnamen wieder.
 
-Die COP-/JAZ-Zeile zeigt „Störung: OK“, „Störung: Aktiv“ oder „Störung: —“.
+Rechts neben COP und JAZ steht ein Symbol für den Störungsstatus. ✓ bedeutet OK,
+⚠ eine aktive Störung und — einen fehlenden Status. Der Tooltip nennt den Zustand.
 Der Status nutzt die aktuelle SHI-Fehlernummer aus Register 10201, wenn das Modul
 sie bereits liest. Alternativ wertet es den Java-Hauptmenüstatus aus ID 117 aus.
 Ein Klick öffnet die Meldungen der Wärmepumpe mit der aktuellen Fehlernummer,
