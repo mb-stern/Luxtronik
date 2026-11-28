@@ -506,9 +506,10 @@ trait LuxtronikVisualization
     #wp-fault-dialog { width:min(620px, calc(100vw - 32px)); max-height:80vh; overflow:auto; border:1px solid var(--wp-dialog-border, GrayText); border-radius:10px; background:var(--wp-dialog-background, Canvas); color:var(--wp-dialog-color, CanvasText); padding:18px; }
     #wp-fault-dialog::backdrop { background:rgba(0,0,0,.4); }
     #wp-fault-dialog header { display:flex; align-items:center; justify-content:space-between; gap:16px; }
-    #wp-fault-list { padding:0; list-style:none; }
-    #wp-fault-list li { padding:12px 0; border-top:1px solid GrayText; }
-    #wp-fault-list p { margin:6px 0 0; }
+    #wp-fault-dialog ol { padding:0; list-style:none; }
+    #wp-fault-dialog li { padding:12px 0; border-top:1px solid GrayText; }
+    #wp-fault-dialog li p { margin:6px 0 0; }
+    #wp-shutdown-history summary { cursor:pointer; }
     #wp-luxtronik-dialog::backdrop { background: rgba(0, 0, 0, .4); }
     #wp-luxtronik-dialog .wp-luxtronik-header { display: flex; align-items: center; justify-content: flex-end; flex-wrap: nowrap; flex: 0 0 auto; gap: 6px; }
     #wp-luxtronik-dialog a { color: inherit; }
@@ -537,9 +538,15 @@ trait LuxtronikVisualization
     <div id="wp-mode-menu"></div>
 </div>
 <dialog id="wp-fault-dialog" aria-labelledby="wp-fault-title">
-    <header><strong id="wp-fault-title">Fehlerspeicher</strong><button id="wp-fault-close" type="button">Schließen</button></header>
+    <header><strong id="wp-fault-title">Meldungen der Wärmepumpe</strong><button id="wp-fault-close" type="button">Schließen</button></header>
+    <p id="wp-fault-current"></p>
     <p id="wp-fault-source"></p>
     <ol id="wp-fault-list"></ol>
+    <details id="wp-shutdown-history" hidden>
+        <summary>Abschaltungen</summary>
+        <p id="wp-shutdown-source"></p>
+        <ol id="wp-shutdown-list"></ol>
+    </details>
 </dialog>
 <dialog id="wp-luxtronik-dialog" aria-label="Reglerdisplay">
     <div class="wp-luxtronik-header">
@@ -961,7 +968,9 @@ HTML;
         return [
             'hasOperatingStatus'           => $hasOperatingStatus,
             'heaterSwitches'               => $this->BuildVisualizationHeaters(),
+            'currentFault'                 => $this->GetCurrentFaultData(),
             'faultHistory'                 => $this->GetFaultHistoryData(),
+            'shutdownHistory'              => $this->GetShutdownHistoryData(),
             'operatingStatusValue'         => $operatingStatusValue,
             'operatingStatusCoolingValues' => $this->ReadPropertyString(
                 'OperatingStatusCoolingValues'
@@ -2784,24 +2793,45 @@ window.SymconHeatPump = {
                 failLuxtronik('Der Browser konnte die Verbindung nicht öffnen. Bitte das Originalinterface separat öffnen.');
             }
         };
-        const renderFaultHistory = () => {
-            const history = currentControls.faultHistory || {available:false,entries:[]};
-            const list = document.getElementById('wp-fault-list');
+        const historyText = entry => String(entry.text || '').replace(/\s*\(\d{3,5}\)\s*$/, '');
+        const renderHistoryEntries = (list, entries, emptyText) => {
             list.replaceChildren();
-            document.getElementById('wp-fault-source').textContent = 'Gespeicherte Meldungen' + (history.source ? ' · Quelle: ' + history.source : '');
-            if(!history.available || !history.entries.length) {
+            if (!entries.length) {
                 const item = document.createElement('li');
-                item.textContent = history.available ? 'Keine gespeicherten Fehlermeldungen.' : 'Kein aktueller Fehlerspeicher verfügbar.';
+                item.textContent = emptyText;
                 list.appendChild(item);
             }
-            history.entries.forEach(entry => {
+            entries.forEach(entry => {
                 const item = document.createElement('li');
                 const heading = document.createElement('strong');
                 heading.textContent = (entry.date || 'Datum unbekannt') + (entry.code === null ? '' : ' · Code ' + entry.code);
                 const text = document.createElement('p');
-                text.textContent = String(entry.text || '').replace(/\s*\(\d{3,5}\)\s*$/, '');
+                text.textContent = historyText(entry);
                 item.append(heading, text);list.appendChild(item);
             });
+        };
+        const renderFaultHistory = () => {
+            const fault = currentControls.currentFault;
+            const history = currentControls.faultHistory;
+            const shutdowns = currentControls.shutdownHistory;
+            const entries = history?.available ? history.entries : [];
+            const current = document.getElementById('wp-fault-current');
+            if (fault?.active === true) {
+                const code = fault.code;
+                const entry = code == null ? null : entries.find(item => item.code === code);
+                const description = entry ? historyText(entry) : '';
+                current.textContent = 'Aktuelle Störung' + (code == null ? '' : ' · Code ' + code)
+                    + (description && description !== 'Fehlercode ' + code ? ' · ' + description : '');
+            } else {
+                current.textContent = fault?.active === false ? 'Störung: OK' : 'Aktueller Störungsstatus nicht verfügbar.';
+            }
+            document.getElementById('wp-fault-source').textContent = 'Fehlerspeicher' + (history?.source ? ' · Quelle: ' + history.source : '');
+            renderHistoryEntries(document.getElementById('wp-fault-list'), entries,
+                history?.available ? 'Keine gespeicherten Fehlermeldungen.' : 'Kein aktueller Fehlerspeicher verfügbar.');
+            const shutdownDetails = document.getElementById('wp-shutdown-history');
+            shutdownDetails.hidden = !shutdowns?.available;
+            document.getElementById('wp-shutdown-source').textContent = shutdowns?.source ? 'Quelle: ' + shutdowns.source : '';
+            renderHistoryEntries(document.getElementById('wp-shutdown-list'), shutdowns?.entries || [], 'Keine Abschaltungen gespeichert.');
         };
         const openFaultHistory = event => {
             if(event) { event.preventDefault();event.stopPropagation(); }
@@ -3476,7 +3506,7 @@ window.SymconHeatPump = {
                 status.setAttribute('y', '185');
                 infoTypography(status);
             }
-            const history = currentControls.faultHistory;
+            const fault = currentControls.currentFault;
             if(document.getElementById('wp-fault-dialog').open) renderFaultHistory();
             const efficiency = group('gEfficiency', info);
             const labelStyle = getComputedStyle(svg.querySelector('#textHeatingPowerLabel') || svg.querySelector('#info > text.lb') || info);
@@ -3484,30 +3514,37 @@ window.SymconHeatPump = {
             const row=[];
             [[cfg.computedCOP, 'COP'], [cfg.computedJAZ, 'JAZ']].forEach(([key,label])=>{
                 const pair=node(efficiency,'g',{});
-                const heading=node(pair,'text',{id:'textLabel'+label,class:'lb',x:0,y:248},label+':');
+                const heading=node(pair,'text',{id:'textLabel'+label,class:'lb',x:0,y:248},label+':\u00a0');
                 const value=node(heading,'tspan',{id:'textComputed'+label,class:'md',y:248},formatted(key)||'—');
                 [[heading,labelStyle],[value,valueStyle]].forEach(([el,reference])=>{
                     ['font-size','font-family','font-weight'].forEach(name=>el.style.setProperty(name,reference.getPropertyValue(name),'important'));
                 });
                 row.push(pair);
             });
-            const faults=group('gFaultHistory',efficiency);efficiency.appendChild(faults);
-            if(history && history.available) {
-                const button=node(faults,'g',{id:'buttonFaultHistory',role:'button',tabindex:0,'aria-label':'Fehlerspeicher anzeigen',style:'cursor:pointer'});
-                const text=node(button,'text',{id:'textFaultHistory',class:'sm',x:0,y:248,style:'text-decoration:underline'},'Fehler:'+history.entries.length);
-                infoTypography(text);
+            const faults=group('gFaultHistory',efficiency);
+            const faultLabel = 'Störung: ' + (fault?.active === true ? 'Aktiv' : fault?.active === false ? 'OK' : '—');
+            const canOpenHistory = fault?.active === true || currentControls.faultHistory?.available || currentControls.shutdownHistory?.available;
+            const button = canOpenHistory ? node(faults,'g',{id:'buttonFaultHistory',role:'button',tabindex:0,
+                'aria-label':faultLabel + '. Meldungen anzeigen',style:'cursor:pointer'}) : faults;
+            const faultText = node(button,'text',{id:'textFaultHistory',class:'sm',x:0,y:248},faultLabel);
+            infoTypography(faultText);
+            if (canOpenHistory) {
+                faultText.style.textDecoration = 'underline';
                 button.addEventListener('click',openFaultHistory);
                 button.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' ') openFaultHistory(event);});
-                row.push(faults);
             }
+            row.push(faults);
             const bounds=row.map(el=>el.getBBox());
-            const widths=bounds.map(box=>box.width);
-            const gap=Math.min(12,Math.max(1,(infoWidth-widths.reduce((sum,width)=>sum+width,0))/Math.max(1,row.length-1)));
+            const totalWidth=bounds.reduce((sum,box)=>sum+box.width,0);
+            const spaces=row.length-1;
+            const scale=Math.min(1,(infoWidth-8*spaces)/Math.max(1,totalWidth));
+            const gap=Math.min(12,(infoWidth-totalWidth*scale)/spaces);
             let rowX=infoLeft;
             row.forEach((el,index)=>{
-                if (el === faults && history?.available) rowX=infoLeft+infoWidth-widths[index];
-                el.setAttribute('transform','translate('+(rowX-bounds[index].x)+' 0)');
-                rowX+=widths[index]+gap;
+                const width=bounds[index].width*scale;
+                if (el === faults) rowX=infoLeft+infoWidth-width;
+                el.setAttribute('transform',`translate(${rowX-bounds[index].x*scale} ${248*(1-scale)}) scale(${scale})`);
+                rowX+=width+gap;
             });
             const inputPower = group('gInputPower', info);
             const inputWatts = data[cfg.inputPower]?.watts;
@@ -4828,8 +4865,46 @@ SYMC0N_HEATPUMP_JAVASCRIPT;
         foreach (self::DATA_POINT_CONFIG as $id => $point) {
             if (isset($idents[$point['name']])) $result[$id] = true;
         }
-        foreach(range(95,105) as $id) $result[$id]=true;
+        foreach (range(95, 115) as $id) $result[$id] = true;
+        $result[117] = true;
         return $result;
+    }
+
+    private function GetCurrentFaultData(): array
+    {
+        $unknown = ['active' => null, 'code' => null];
+        if (!$this->ReadPropertyBoolean('InstanceStatus')) return $unknown;
+
+        $code = $this->GetSHIVisualizationPoint('SHI_Fehlernummer')['value'] ?? null;
+        if (is_int($code) && $code >= 0) {
+            return ['active' => $code > 0, 'code' => $code > 0 ? $code : null];
+        }
+
+        // The Java main menu shows error slot 0 only in its active fault state.
+        $status = $this->GetCachedVisualizationPoint('Status_Zeile_1')['value'] ?? null;
+        if ($status === 3) {
+            $code = (int) ($this->GetCachedVisualizationPoint('Fehlercode_Fehler_0')['value'] ?? 0);
+            return ['active' => true, 'code' => $code > 0 ? $code : null];
+        }
+        if (is_int($status) && isset(self::PROFILE_DEFAULTS['WPLUX.Men1']['Labels'][$status])) {
+            return ['active' => false, 'code' => null];
+        }
+        return $unknown;
+    }
+
+    private function GetShutdownHistoryData(): array
+    {
+        $available = $this->ReadPropertyBoolean('InstanceStatus') && $this->GetCachedVisualizationPoint('Zeitstempel_Abschaltung_0') !== null;
+        $entries = [];
+        if ($available) {
+            foreach (range(0, 4) as $slot) {
+                $timestamp = $this->GetCachedVisualizationPoint('Zeitstempel_Abschaltung_'.$slot)['value'] ?? 0;
+                if ($timestamp <= 0) continue;
+                $reason = $this->GetCachedVisualizationPoint('Grund_Abschaltung_'.$slot)['formatted'] ?? 'Grund nicht verfügbar';
+                $entries[] = ['date' => date('d.m.y H:i:s', $timestamp), 'code' => null, 'text' => trim($reason)];
+            }
+        }
+        return ['available' => $available, 'source' => $available ? 'Java' : null, 'entries' => $entries];
     }
 
     private function GetVisualizationExtraPointIDs(): array

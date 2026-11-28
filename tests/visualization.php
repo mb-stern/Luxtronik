@@ -18,6 +18,32 @@ function visualizationPayload(Luxtronik $module): array
         'controls' => invoke($module, 'BuildControlData')];
 }
 
+$tests['active fault status and shutdown history use current controller data'] = static function (): void {
+    $module = new Luxtronik();
+    $required = invoke($module, 'GetVisualizationRequiredPointIDs');
+    check(isset($required[106], $required[115], $required[117]), 'The graphic requires variable selection for controller history or fault status');
+    invoke($module, 'StoreVisualizationPoints', [100 => '718', 105 => '1', 106 => 9, 111 => 1795862893, 117 => 0]);
+    $controls = invoke($module, 'BuildControlData');
+    check($controls['currentFault'] === ['active' => false, 'code' => null] && count($controls['faultHistory']['entries']) === 1,
+        'An old error was reported as active');
+    check($controls['shutdownHistory'] === ['available' => true, 'source' => 'Java', 'entries' => [
+        ['date' => date('d.m.y H:i:s', 1795862893), 'code' => null, 'text' => 'Keine Anforderung']
+    ]], 'Shutdown history did not use current Java timestamps and reason labels');
+
+    invoke($module, 'StoreVisualizationPoints', [117 => 3], true);
+    check(invoke($module, 'GetCurrentFaultData') === ['active' => true, 'code' => 718], 'Active Java fault did not identify the correct code');
+    $source = invoke($module, 'VisualizationSourceKey');
+    $module->buffers['SHICache'] = json_encode(['source' => $source, 'stale' => false, 'points' => ['input:10201' => ['value' => 0]]]);
+    check(invoke($module, 'GetCurrentFaultData') === ['active' => false, 'code' => null], 'Current Modbus error number did not override the Java display');
+    $module->buffers['SHICache'] = json_encode(['source' => $source, 'stale' => false, 'points' => ['input:10201' => ['value' => 711]]]);
+    check(invoke($module, 'GetCurrentFaultData') === ['active' => true, 'code' => 711], 'Modbus fault code was replaced by history');
+    $module->buffers['SHICache'] = json_encode(['source' => $source, 'stale' => true, 'points' => ['input:10201' => ['value' => 0]]]);
+    $module->buffers['JavaAvailability'] = json_encode(['source' => $source, 'failed' => true]);
+    $controls = invoke($module, 'BuildControlData');
+    check($controls['currentFault'] === ['active' => null, 'code' => null] && !$controls['shutdownHistory']['available'],
+        'Unreachable sources supplied a live fault state or shutdown history');
+};
+
 function configuredVisualization(): Luxtronik
 {
     $module = new Luxtronik();

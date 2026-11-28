@@ -187,9 +187,9 @@ Instanzvariablen `copfaktor` und `jazfaktor`, sobald sie vorhanden sind. Die Gra
 deren berechnete Werte und Live-Änderungen; Berechnung und Zählerkonfiguration
 bleiben im bestehenden Luxtronik-Modul.
 Beschriftungen und Werte verwenden dieselben Schriftstile wie die anderen
-Leistungsfelder. COP, JAZ und der anklickbare Link **Fehler: Anzahl** stehen in einer
+Leistungsfelder. COP, JAZ und der aktuelle **Störungsstatus** stehen in einer
 gemeinsamen Zeile. Bei längeren Werten wird die Zeile innerhalb ihres verfügbaren
-Platzes eingepasst; der Betriebsstatus steht darüber ohne Fehlerlink.
+Platzes eingepasst. Der Betriebsstatus steht darüber.
 
 Heizleistung und Eingangsleistung stehen ebenfalls im Infobereich. Die allgemeinen Werte für Vorlauf, Rücklauf und Rücklauf-Soll stehen direkt
 an der Wärmepumpe vor der Aufteilung für Warmwasser und Heizung. Die Heizkreise
@@ -342,12 +342,15 @@ Kondensator und Expansionsventil. Die Mindestschrift in der gesamten Grafik
 steigt dabei moderat von 18 auf 20 SVG-Einheiten; bereits größere Texte bleiben
 unverändert. Bei breiteren Ansichten erscheinen die Bauteilnamen wieder.
 
-In der COP-/JAZ-Zeile öffnet „Fehler: Anzahl“ die gespeicherte Historie mit Datum,
-Fehlercode und vollständigem Meldungstext. WebSocket wird für diese Daten bevorzugt;
-Java bleibt die Reserve. Die Historie stellt keine aktuellen Alarmzustände dar.
-Die vorhandenen IDs 95–105 werden wiederverwendet, die zusätzliche Auswahl-ID 400020
-bietet den gesamten Meldungstext als Stringvariable. Für die Umrechnung der
-Fehlerdaten in Zeitstempel wird standardmäßig die Symcon-Zeitzone verwendet.
+Die COP-/JAZ-Zeile zeigt „Störung: OK“, „Störung: Aktiv“ oder „Störung: —“.
+Der Status nutzt die aktuelle SHI-Fehlernummer aus Register 10201, wenn das Modul
+sie bereits liest. Alternativ wertet es den Java-Hauptmenüstatus aus ID 117 aus.
+Ein Klick öffnet die Meldungen der Wärmepumpe mit der aktuellen Fehlernummer,
+soweit sie verfügbar ist. Der Fehlerspeicher zeigt Datum, Fehlercode und
+Meldungstext aus WebSocket oder Java. Darunter lassen sich die Abschaltungen
+aus Java (IDs 106–115) aufklappen. Die Auswahl-ID 400020 bietet weiterhin den
+gesamten Fehlerspeicher als Stringvariable. Zeitangaben verwenden standardmäßig
+die Symcon-Zeitzone.
 
 Das Umschaltventil zeigt ohne zusätzliche Beschriftung seinen angeforderten
 Durchgang: BUP (38) ein führt nach rechts zum Warmwasserspeicher, aus nach oben
