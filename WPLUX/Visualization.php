@@ -540,11 +540,10 @@ trait LuxtronikVisualization
 <dialog id="wp-fault-dialog" aria-labelledby="wp-fault-title">
     <header><strong id="wp-fault-title">Meldungen der Wärmepumpe</strong><button id="wp-fault-close" type="button">Schließen</button></header>
     <p id="wp-fault-current"></p>
-    <p id="wp-fault-source"></p>
+    <p>Fehlerspeicher</p>
     <ol id="wp-fault-list"></ol>
     <details id="wp-shutdown-history" hidden>
         <summary>Abschaltungen</summary>
-        <p id="wp-shutdown-source"></p>
         <ol id="wp-shutdown-list"></ol>
     </details>
 </dialog>
@@ -2825,17 +2824,16 @@ window.SymconHeatPump = {
             } else {
                 current.textContent = fault?.active === false ? 'Störung: OK' : 'Aktueller Störungsstatus nicht verfügbar.';
             }
-            document.getElementById('wp-fault-source').textContent = 'Fehlerspeicher' + (history?.source ? ' · Quelle: ' + history.source : '');
             renderHistoryEntries(document.getElementById('wp-fault-list'), entries,
                 history?.available ? 'Keine gespeicherten Fehlermeldungen.' : 'Kein aktueller Fehlerspeicher verfügbar.');
             const shutdownDetails = document.getElementById('wp-shutdown-history');
             shutdownDetails.hidden = !shutdowns?.available;
-            document.getElementById('wp-shutdown-source').textContent = shutdowns?.source ? 'Quelle: ' + shutdowns.source : '';
             renderHistoryEntries(document.getElementById('wp-shutdown-list'), shutdowns?.entries || [], 'Keine Abschaltungen gespeichert.');
         };
         const openFaultHistory = event => {
             if(event) { event.preventDefault();event.stopPropagation(); }
             renderFaultHistory();
+            document.getElementById('wp-shutdown-history').open = true;
             const dialog=document.getElementById('wp-fault-dialog');
             if(typeof dialog.showModal==='function') dialog.showModal();else dialog.setAttribute('open','');
         };

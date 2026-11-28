@@ -24,7 +24,8 @@ $tests['active fault status and shutdown history use current controller data'] =
     check(isset($required[106], $required[115], $required[117]), 'The graphic requires variable selection for controller history or fault status');
     invoke($module, 'StoreVisualizationPoints', [100 => '718', 105 => '1', 106 => 9, 111 => 1795862893, 117 => 0]);
     $controls = invoke($module, 'BuildControlData');
-    check($controls['currentFault'] === ['active' => false, 'code' => null] && count($controls['faultHistory']['entries']) === 1,
+    check($controls['currentFault'] === ['active' => false, 'code' => null] && $controls['faultHistory']['source'] === 'Java'
+        && count($controls['faultHistory']['entries']) === 1 && $controls['faultHistory']['entries'][0]['code'] === 718,
         'An old error was reported as active');
     check($controls['shutdownHistory'] === ['available' => true, 'source' => 'Java', 'entries' => [
         ['date' => date('d.m.y H:i:s', 1795862893), 'code' => null, 'text' => 'Keine Anforderung']

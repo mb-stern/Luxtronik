@@ -1188,10 +1188,14 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
                 assert 'Max. Aussentemp.' in faults.locator('#wp-fault-list').text_content()
                 assert faults.locator('#wp-fault-list img').count()==0
                 assert not faults.evaluate('Boolean(window.faultInjected)')
-                assert not faults.locator('#wp-shutdown-list').is_visible()
-                faults.locator('#wp-shutdown-history summary').click()
                 assert faults.locator('#wp-shutdown-list').is_visible()
                 assert 'Keine Anforderung' in faults.locator('#wp-shutdown-list').text_content()
+                assert 'Quelle:' not in faults.locator('#wp-fault-dialog').inner_text()
+                faults.locator('#wp-shutdown-history summary').click()
+                assert not faults.locator('#wp-shutdown-list').is_visible()
+                faults.locator('#wp-fault-close').click()
+                faults.locator('#buttonFaultHistory').press('Enter')
+                assert faults.locator('#wp-shutdown-list').is_visible()
                 controls['currentFault']={'active':True,'code':718}
                 faults.evaluate('(controls)=>window.handleMessage({controls})',controls)
                 assert faults.locator('#textFaultHistory').text_content()=='⚠\ufe0e'

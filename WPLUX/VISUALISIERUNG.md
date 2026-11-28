@@ -348,10 +348,10 @@ Der Status nutzt die aktuelle SHI-Fehlernummer aus Register 10201, wenn das Modu
 sie bereits liest. Alternativ wertet es den Java-Hauptmenüstatus aus ID 117 aus.
 Ein Klick öffnet die Meldungen der Wärmepumpe mit der aktuellen Fehlernummer,
 soweit sie verfügbar ist. Der Fehlerspeicher zeigt Datum, Fehlercode und
-Meldungstext aus WebSocket oder Java. Darunter lassen sich die Abschaltungen
-aus Java (IDs 106–115) aufklappen. Die Auswahl-ID 400020 bietet weiterhin den
-gesamten Fehlerspeicher als Stringvariable. Zeitangaben verwenden standardmäßig
-die Symcon-Zeitzone.
+Meldungstext aus WebSocket oder Java. Darunter stehen die Abschaltungen aus
+Java (IDs 106–115) beim Öffnen bereits aufgeklappt. Die Auswahl-ID 400020 bietet
+den gesamten Fehlerspeicher als Stringvariable. Zeitangaben verwenden
+standardmäßig die Symcon-Zeitzone.
 
 Das Umschaltventil zeigt ohne zusätzliche Beschriftung seinen angeforderten
 Durchgang: BUP (38) ein führt nach rechts zum Warmwasserspeicher, aus nach oben
