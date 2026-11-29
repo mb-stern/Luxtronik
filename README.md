@@ -41,7 +41,7 @@ erkannte Unterstützung. Ein Symcon-Modbus-Gateway wird nicht benötigt.
 
 ## Dokumentation
 
-- [Einrichtung, Bedienung und Versionsbeschriebe](WPLUX/README.md)
+- [Einrichtung, Bedienung und Versionsbeschrieb 5.0](WPLUX/README.md)
 - [Istwerte und Quellenwahl](WPLUX/DATENQUELLEN.md)
 - [Wärmepumpengrafik](WPLUX/VISUALISIERUNG.md)
 - [SHI-Einrichtung und Testhinweise](WPLUX/SHI-TEST.md)
@@ -51,8 +51,8 @@ erkannte Unterstützung. Ein Symcon-Modbus-Gateway wird nicht benötigt.
 
 ## Entwicklung und Tests
 
-Version 5.0 steht auf `beta` zum Testen bereit. Version 5.1 wird auf
-`development` vorbereitet. Die offiziellen Symcon-Referenzen beginnen unter
+Version 5.0 befindet sich auf development. Entwicklung, Commits und Pushes
+erfolgen auf diesem Branch. Die offiziellen Symcon-Referenzen beginnen unter
 https://www.symcon.de/de/llms.txt.
 
 Die lokalen PHP-Tests benötigen PHP CLI mit `sockets` und `pcntl`; die
