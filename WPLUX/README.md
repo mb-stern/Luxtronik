@@ -49,8 +49,8 @@ Eine fehlende Verbindung allein gilt nicht als Nachweis fehlender Unterstützung
 ### 3. Installation
 
 Das Modul über den Module Store installieren und unter Instanz hinzufügen
-eine Luxtronik-Instanz anlegen. Die Version 5.0 befindet sich auf dem
-Entwicklungszweig `development`.
+eine Luxtronik-Instanz anlegen. Version 5.0 steht auf `beta` zum Testen bereit.
+Die nächste Version 5.1 wird auf `development` vorbereitet.
 
 Beim Upgrade bleiben bestehende Variablen, Idents, Objekt-IDs, Archive und
 Quellenauswahlen erhalten. Die bisherigen Java-Steuerungen bleiben eigenständig.
@@ -286,7 +286,12 @@ SHI-API-Zugriffe ohne Variablenauswahl steht unter Diagnose.
 
 ### 8. Versionen
 
-Version 5.0 (in Vorbereitung)
+Version 5.1 (in Vorbereitung)
+
+- Die Wärmepumpen-Kachel zeigt den aktuellen Störungsstatus als Symbol neben COP und JAZ. Ein Klick öffnet die Meldungen mit Fehlercode und Text, soweit verfügbar.
+- Fehlerspeicher und Abschaltungen sind im selben Dialog direkt aufgeklappt. COP und JAZ haben mehr Abstand zwischen Beschriftung und Wert.
+
+Version 5.0 (Beta)
 
 Neue Symcon-Kachel mit Wärmepumpengrafik
 
