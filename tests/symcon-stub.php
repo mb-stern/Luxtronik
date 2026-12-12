@@ -173,6 +173,8 @@ class IPSModuleStrict
     protected function RegisterPropertyInteger(string $name, int $value): void { $this->properties[$name] ??= $value; }
     protected function RegisterPropertyBoolean(string $name, bool $value): void { $this->properties[$name] ??= $value; }
     protected function RegisterAttributeFloat(string $name, float $value): void { $this->attributes[$name] = $value; }
+    protected function RegisterAttributeInteger(string $name, int $value): void { $this->attributes[$name] = $value; }
+    protected function RegisterAttributeString(string $name, string $value): void { $this->attributes[$name] = $value; }
     protected function ReadPropertyString(string $name): string {
         ++$this->interfaceReads;
         if ($this->interfaceWarning !== null) trigger_error($this->interfaceWarning,E_USER_WARNING);
@@ -181,7 +183,11 @@ class IPSModuleStrict
     protected function ReadPropertyInteger(string $name): int { return $this->properties[$name]; }
     protected function ReadPropertyBoolean(string $name): bool { return $this->properties[$name]; }
     protected function ReadAttributeFloat(string $name): float { return $this->attributes[$name]; }
+    protected function ReadAttributeInteger(string $name): int { return $this->attributes[$name]; }
+    protected function ReadAttributeString(string $name): string { return $this->attributes[$name]; }
     protected function WriteAttributeFloat(string $name, float $value): void { $this->attributes[$name] = $value; }
+    protected function WriteAttributeInteger(string $name, int $value): void { $this->attributes[$name] = $value; }
+    protected function WriteAttributeString(string $name, string $value): void { $this->attributes[$name] = $value; }
     protected function RegisterTimer(string $name, int $interval, string $script): void {$this->timers[$name]=$interval;}
     protected function SetTimerInterval(string $name, int $interval): void { $this->timers[$name] = $interval; }
     protected function SetStatus(int $status): void { $this->status = $status; }

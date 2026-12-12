@@ -75,6 +75,8 @@ class Luxtronik extends IPSModuleStrict
         //Attribute als unsichtbare Variablen
         $this->RegisterAttributeFloat("start_value_out", 0);
         $this->RegisterAttributeFloat("start_kwh_in", 0);
+        $this->RegisterAttributeString('JAZMeters', '');
+        $this->RegisterAttributeInteger('JAZSince', 0);
 
         // Timer für Aktualisierung registrieren
         $this->RegisterTimer('UpdateTimer', 0, 'WPLUX_Update(' . $this->InstanceID . ');');  
@@ -290,9 +292,7 @@ class Luxtronik extends IPSModuleStrict
             if ($created) {
                 $this->SetValueIfChanged('jazfaktor', 0);
             }
-        } elseif ($jazVarId === 0) {
-            $this->UnregisterVariable('jazfaktor');
-        } else {
+        } elseif ($jazVarId > 0) {
             $this->SendDebug('JAZ', 'Stromzähler fehlt. Bisheriger JAZ-Wert bleibt erhalten.', 0);
         }
 
@@ -1147,7 +1147,7 @@ class Luxtronik extends IPSModuleStrict
                                 [
                                     'type'    => 'SelectVariable',
                                     'name'    => 'kwhin',
-                                    'caption' => 'Eingangsenergie zur Berechnung des JAZ (kWh)'
+                                    'caption' => 'Externe Eingangsenergie in kWh (leer = intern ID 110310)'
                                 ],
                                 [
                                     'type'    => 'SelectVariable',
@@ -1160,7 +1160,8 @@ class Luxtronik extends IPSModuleStrict
                                     'onClick' => 'WPLUX_reset_jaz($id);'
                                 ]
                             ]
-                        ]
+                        ],
+                        ['type' => 'Label', 'caption' => $this->JAZPeriodCaption()]
                     ]
                 ],
 
@@ -1307,6 +1308,8 @@ class Luxtronik extends IPSModuleStrict
         $this->RememberJavaFirmware($daten_raw);
         $JavaWerte = count($daten_raw);
         $graphicPoints = $this->HybridMeasurementIDs();
+        // Keep both heat counters from the same Java frame without extra requests.
+        if (!$this->ReadPropertyInteger('kwhout')) $graphicPoints += [151=>true, 152=>true];
         $graphicValues = [];
 
         // Alle Werte einmal durchgehen
@@ -1824,61 +1827,77 @@ class Luxtronik extends IPSModuleStrict
         $this->SendDebug('COP-Faktor', "Faktor: $cop berechnet (kw_in=$kw_in, Wärmeleistung=$value)", 0);
     }
 
-    private function calc_jaz(string $mode, float $value_out): void
+    private function JAZPeriodCaption(): string
     {
-        $kwhinVarId  = $this->ReadPropertyInteger('kwhin');
-        $kwhoutVarId = $this->ReadPropertyInteger('kwhout');
-        $jazfaktorVariableID = @$this->GetIDForIdent('jazfaktor');
-
-        if ($mode === 'jaz' && $kwhinVarId !== 0 && IPS_VariableExists($kwhinVarId) && $jazfaktorVariableID !== false) {
-
-            $kwh_in = (float) GetValue($kwhinVarId);
-
-            // Externen Wärmemengenzähler nutzen, falls gesetzt, sonst internen Wert
-            if ($kwhoutVarId !== 0 && IPS_VariableExists($kwhoutVarId)) {
-                $kwh_out = (float) GetValue($kwhoutVarId);
-                $this->SendDebug("JAZ-Berechnung", "Berechnung des JAZ über externen Wärmemengenzähler", 0);
-            } else {
-                $kwh_out = (float) $value_out;
-                $this->SendDebug("JAZ-Berechnung", "Berechnung des JAZ über internen Wärmemengenzähler", 0);
-            }
-
-            $this->SendDebug(
-                "JAZ-Berechnung",
-                "Berechnungsgrundlagen: Verbrauch (Reset): " . $this->ReadAttributeFloat('start_kwh_in') .
-                " kWh, Produktion (Reset): " . $this->ReadAttributeFloat('start_value_out') .
-                " kWh, Verbrauch (gesamt): $kwh_in kWh, Produktion (gesamt): $kwh_out kWh",
-                0
-            );
-
-            // Erst-Sync
-            if ($this->ReadAttributeFloat('start_kwh_in') == 0 || $this->ReadAttributeFloat('start_value_out') == 0) {
-                $this->WriteAttributeFloat('start_kwh_in', $kwh_in);
-                $this->WriteAttributeFloat('start_value_out', $kwh_out);
-                $this->SendDebug("JAZ-Synch", "Variablen synchronisiert (einmalig nach Reset)", 0);
-                return;
-            }
-
-            $kwh_in_Change    = $kwh_in  - $this->ReadAttributeFloat('start_kwh_in');
-            $value_out_Change = $kwh_out - $this->ReadAttributeFloat('start_value_out');
-
-            if ($kwh_in_Change != 0) {
-                // Bereits VOR dem Vergleich auf die tatsächlich angezeigte Genauigkeit runden.
-                // So ändert sich die Variable nicht wegen unsichtbarer Nachkommastellen.
-                $jaz = round($value_out_Change / $kwh_in_Change, 1);
-                $this->SetValueIfChanged('jazfaktor', $jaz);
-                $this->SendDebug("JAZ-Faktor", "Faktor: $jaz (Verbrauch seit Reset: $kwh_in_Change kWh, Produktion seit Reset: $value_out_Change kWh)", 0);
-            } else {
-                $this->SetValueIfChanged('jazfaktor', 0);
-                $this->SendDebug("JAZ-Faktor", "Noch keine Berechnung möglich (Verbrauch seit Reset unverändert)", 0);
-            }
+        $input = $this->ReadPropertyInteger('kwhin');
+        $output = $this->ReadPropertyInteger('kwhout');
+        if ((!$input && $this->MeasurementReading(110310) === null) || ($input && $this->EnergyCounter($input) === null)
+            || ($output && $this->EnergyCounter($output) === null)) {
+            return 'Kein aktueller Zählerstand für die Arbeitszahl. Ein vorhandener Wert bleibt unverändert.';
         }
+        $since = $this->ReadAttributeInteger('JAZSince');
+        if (!$since) return 'Arbeitszahl seit dem letzten Abgleich. Bei einem Zählerwechsel beginnt ein neuer Zeitraum.';
+        return 'Arbeitszahl seit ' . date('d.m.Y H:i', $since) . (time() < strtotime('+1 year', $since)
+            ? ' (noch kein volles Jahr).' : ' (gesamter Zeitraum).');
+    }
+
+    private function EnergyCounter(int $id): ?float
+    {
+        if (!IPS_VariableExists($id)) return null;
+        $value = GetValue($id);
+        return (is_float($value) || is_int($value)) && is_finite($value) && $value > 0 ? (float)$value : null;
+    }
+
+    private function RefreshJAZ(): void
+    {
+        $input = $this->ReadPropertyInteger('kwhin');
+        $output = $this->ReadPropertyInteger('kwhout');
+        // A configured but unavailable meter never falls back to a different counter.
+        if ($input) {
+            $in = $this->EnergyCounter($input);
+        } else {
+            $reading = $this->MeasurementReading(110310);
+            $in = $reading['value'] ?? null;
+        }
+        if (!is_numeric($in) || !is_finite((float)$in) || $in <= 0) return;
+        if ($output) {
+            $out = $this->EnergyCounter($output);
+            if ($out === null) return;
+        } else {
+            $heat = $this->MeasurementReading(151)['value'] ?? null;
+            $water = $this->MeasurementReading(152)['value'] ?? null;
+            if (!is_numeric($heat) || !is_numeric($water) || $heat < 0 || $water < 0) return;
+            $out = (float)$heat + (float)$water;
+            if (!is_finite($out) || $out <= 0) return;
+        }
+
+        if (@$this->GetIDForIdent('jazfaktor') === false) {
+            $this->RegisterNativeControlVariable('jazfaktor', 'JAZ-Faktor', 8);
+        }
+        $meters = json_encode([$input ?: 'internal:110310', $output, $input && $output ? '' : $this->ReadPropertyString('IPAddress')], JSON_THROW_ON_ERROR);
+        $previous = $this->ReadAttributeString('JAZMeters');
+        $startIn = $this->ReadAttributeFloat('start_kwh_in');
+        $startOut = $this->ReadAttributeFloat('start_value_out');
+        // Prior versions could only have a baseline from an external input.
+        $changed = $previous === '' ? !$input : $previous !== $meters;
+        if ($previous !== $meters) $this->WriteAttributeString('JAZMeters', $meters);
+        if ($changed || $startIn <= 0 || $startOut <= 0) {
+            $this->WriteAttributeFloat('start_kwh_in', (float)$in);
+            $this->WriteAttributeFloat('start_value_out', $out);
+            $this->WriteAttributeInteger('JAZSince', time());
+            $this->SetValueIfChanged('jazfaktor', 0);
+            $this->SendDebug('JAZ', 'Neuer Abgleich für ' . ($input ? 'Variable ' . $input : 'ID 110310 über ' . $reading['source']), 0);
+            return;
+        }
+        if ($in <= $startIn || $out < $startOut) return;
+        $this->SetValueIfChanged('jazfaktor', round(($out - $startOut) / ($in - $startIn), 1));
     }
 
     public function reset_jaz(): void //Startwerte der JAZ-Berechnung zurücksetzen
     {
         $this->WriteAttributeFloat('start_kwh_in', 0);
         $this->WriteAttributeFloat('start_value_out', 0);
+        $this->WriteAttributeInteger('JAZSince', 0);
         $this->SendDebug("JAZ-Reset", "Der Reset der Start-Werte zur JAZ-Berechnung wurde durchgeführt", 0);
     }
 

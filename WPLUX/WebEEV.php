@@ -517,6 +517,8 @@ trait LuxtronikWebEEV
     private function WebRequestedDefinitions(): array
     {
         $needed=$this->HybridMeasurementIDs()+$this->GetVisualizationExtraPointIDs();
+        if (!$this->ReadPropertyInteger('kwhin')) $needed[110310]=true;
+        if (!$this->ReadPropertyInteger('kwhout')) $needed += [151=>true,152=>true];
         $needed[400001]=true;
         $needed[400002]=true;
         $needed[400020]=true;

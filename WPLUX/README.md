@@ -29,7 +29,7 @@ beispielsweise eine zeitweise Anhebung bei PV-Überschuss.
 - Gemeinsame Istwertliste mit Quellenwahl je Messwert und Sammelauswahl für passende Werte.
 - WebSocket-Ergänzungen aus den Informationsseiten des Webinterfaces, einschließlich Energiemonitor und Fehlerhistorie.
 - Direkte Modbus-TCP-Anbindung mit den 129 dokumentierten SHI-Punkten, darunter 41 Holding-Funktionen für externe Vorgaben.
-- COP aus Wärme- und elektrischer Leistung; externe Leistungsmessung hat Vorrang, andernfalls wird die interne Leistungsaufnahme verwendet. JAZ mit externen Energiezählern und Rücksetzfunktion.
+- COP aus Wärme- und elektrischer Leistung; externe Leistungsmessung hat Vorrang, andernfalls wird die interne Leistungsaufnahme verwendet. Arbeitszahl mit internem oder externem Stromzähler und Rücksetzfunktion.
 - HTML-SDK-Grafik für Luft/Wasser- und Sole/Wasser-Wärmepumpen mit optionalem zweiten Heizkreis, Rücklaufpuffer, Warmwasserspeicher, Solarthermie und Zirkulation.
 
 ### 2. Voraussetzungen
@@ -293,8 +293,27 @@ Beim Übernehmen und im normalen Zyklus teilen sich Zeitprogramme und Java-Steue
 eine Parameterabfrage. Die Zeitprogramme umfassen 223–282 und 406–505. Der wirksame
 Warmwasser-Sollwert stammt weiterhin aus der Istwertabfrage.
 
-Fehlt der konfigurierte Stromzähler, bleiben die JAZ-Variable und ihr letzter Wert
-erhalten. Bei einer fehlerhaften Istwert- oder SHI-Auswahlliste meldet die Instanz
+Für die Arbeitszahl hat der gewählte externe Stromzähler Vorrang. Bei leerem Feld
+wird die elektrische Gesamtenergie (ID 110310, kWh) über WebSocket unter
+„Leistungsaufnahme → Gesamt“ abgefragt. Ein bereits über Modbus gelesener Wert
+derselben ID kann ebenfalls verwendet werden. Eine SHI-Schreibfreigabe ist dafür
+nicht erforderlich. Vor dem Umstellen prüfen, ob der Regler den Zähler liefert.
+Die Shelly- oder andere externe Variable kann im Objektbaum erhalten bleiben.
+
+Als Wärmemenge dient der ausgewählte externe Wärmezähler oder bei leerem Feld die
+Summe von Heizung und Warmwasser (151 + 152). Enthält der Stromverbrauch weitere
+Betriebsarten wie Kühlung, kann dies die Arbeitszahl verringern.
+Fehlt ein gewählter Zähler, bleiben Objekt und letzter Wert erhalten.
+
+Bei einem Wechsel der Zähler oder nach „JAZ-Berechnung zurücksetzen“ beginnt mit
+dem ersten gültigen Wertepaar ein neuer Zeitraum. Der Faktor startet bei 0 und
+wird aus dem Zuwachs der Wärme geteilt durch den Zuwachs des Stromverbrauchs
+berechnet. Es werden keine Archivdaten verschiedener Zähler vermischt. Der
+Zeitraum ist im Formular ersichtlich, sofern sein Beginn bekannt ist. Vor einem
+vollen Jahr ist das Ergebnis eine vorläufige Arbeitszahl. Auch danach umfasst es
+den gesamten Zeitraum seit dem Abgleich. Es gibt keine rollierende Jahresauswertung.
+
+Bei einer fehlerhaften Istwert- oder SHI-Auswahlliste meldet die Instanz
 Status 205 und pausiert die Abfragen. Die betroffene Liste aus der gesicherten
 Instanzkonfiguration wiederherstellen. Eine fehlende Zeile gilt nicht als Abwahl.
 

@@ -161,9 +161,7 @@ trait LuxtronikDataSources
     {
         $power=$this->GetHybridVisualizationPoint('Waermeleistung');
         if($power!==null) $this->calc_cop('cop',(float)$power['value']);
-        $heat=$this->GetHybridVisualizationPoint('Waermemengenzaehler_Heizung');
-        $water=$this->GetHybridVisualizationPoint('Waermemengenzaehler_Brauchwasser');
-        if($heat!==null && $water!==null) $this->calc_jaz('jaz',(float)$heat['value']+(float)$water['value']);
+        $this->RefreshJAZ();
     }
 
     /** New control list wins; old selections remain usable until the next configuration save. */
