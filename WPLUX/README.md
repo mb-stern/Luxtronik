@@ -67,7 +67,7 @@ direkt im Formular:
 | IP-Adresse | Netzwerkadresse der Wärmepumpe |
 | Java-Port | 8889 bzw. 8888 |
 | Aktualisierungsintervall | Gemeinsamer Abfragetakt für die benötigten Datenquellen |
-| Webinterface-Passwort | Zugang für WebSocket und Reglerdisplay |
+| Webinterface-Passwort | Zugang für serverseitige WebSocket-Abfragen und Diagnose |
 | Modbus-Port / Geräteadresse | Direkte SHI-Verbindung zum Regler, normalerweise 502 / 1 |
 | Modbus-Antwortwartezeit | Wartezeit auf eine Antwort in Millisekunden; kein zusätzliches Abfrageintervall |
 
@@ -253,8 +253,11 @@ Heizkreisen werden die Mischkreis-Vorlauftemperaturen 1 und 2 verwendet, ohne
 Mischersymbole zu zeichnen. Der optionale Puffer ist ein Reihenpuffer im Rücklauf.
 
 Regler / Display öffnet das bedienbare Reglerdisplay über WebSocket. Alte
-XML- und neue JSON-Antworten werden unterstützt. Das Passwort kommt aus der
-Instanzkonfiguration; das Original-Webinterface lässt sich ebenfalls öffnen.
+XML- und neue JSON-Antworten werden unterstützt. Das in Symcon gespeicherte Passwort
+bleibt auf dem Server. Beim Öffnen des Displays das Webinterface-Passwort für den
+angezeigten Host eingeben und mit ↻ bestätigen. Die direkte Verbindung auf Port 8214
+ist unverschlüsselt. Nur im vertrauten Netz verwenden. Das Original-Webinterface
+lässt sich ebenfalls öffnen.
 
 Die Grafik übernimmt die im Modul berechneten COP-/JAZ-Variablen und nutzt die
 volle Kachelfläche. Ab Symcon 9.1 kann die Titelzeile in den visuellen Einstellungen
@@ -281,8 +284,19 @@ RequestAction($offsetID, 1.0);
 `SetValue()` ändert nur den lokalen Variablenwert und sendet keinen Reglerbefehl.
 Für zusätzliche SHI-Skriptnutzung stehen `WPLUX_GetSHIData($InstanzID)` und
 `WPLUX_SetSHIValue($InstanzID, $Ident, $Wert)` zur Verfügung; Freigaben und
-Wertebereiche werden auch dabei geprüft. Die optionale Freigabe direkter
-SHI-API-Zugriffe ohne Variablenauswahl steht unter Diagnose.
+Wertebereiche werden auch dabei geprüft. Standardmässig muss das jeweilige SHI-Ziel
+ausgewählt sein. Erforderliche Modi werden weiterhin automatisch gesetzt und
+zurückgelesen. Die Freigabe direkter SHI-API-Zugriffe ohne Variablenauswahl
+steht unter Diagnose.
+
+Beim Übernehmen und im normalen Zyklus teilen sich Zeitprogramme und Java-Steuerungen
+eine Parameterabfrage. Die Zeitprogramme umfassen 223–282 und 406–505. Der wirksame
+Warmwasser-Sollwert stammt weiterhin aus der Istwertabfrage.
+
+Fehlt der konfigurierte Stromzähler, bleiben die JAZ-Variable und ihr letzter Wert
+erhalten. Bei einer fehlerhaften Istwert- oder SHI-Auswahlliste meldet die Instanz
+Status 205 und pausiert die Abfragen. Die betroffene Liste aus der gesicherten
+Instanzkonfiguration wiederherstellen. Eine fehlende Zeile gilt nicht als Abwahl.
 
 ### 8. Versionen
 

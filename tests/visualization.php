@@ -467,12 +467,12 @@ $tests['empty ID list supplies the whole graphic internally without creating mea
         foreach ($payload['data'] as $reading) check(($reading['variableId'] ?? 0)===0,'Internal measurement depends on an IPS object');
         check(array_filter($GLOBALS['testVariables'],fn($v)=>$v['instance']===$module->InstanceID)===[],'Graphic created measurement variables');
         $GLOBALS['testInternalVisualizationHtml']=$module->GetVisualizationTile();
-        // A variable left by the earlier build is subject to the original deselection rule.
-        visualizationVariable($module,'Mischkreis_1_Vorlauftemperatur',99.0);
+        // Polling must never remove existing objects, even for an empty selection.
+        $existing=visualizationVariable($module,'Mischkreis_1_Vorlauftemperatur',99.0);
         $module->Update();
-        check($module->GetIDForIdent('Mischkreis_1_Vorlauftemperatur')===false,'Unselected measurement object retained for the graphic');
+        check($module->GetIDForIdent('Mischkreis_1_Vorlauftemperatur')===$existing,'Polling deleted an existing measurement');
         check(end($module->updates)['data']['supplyTemperatureHeating']['value']===25.1,'Internal live update requires VM_UPDATE');
-        check(array_filter($GLOBALS['testVariables'],fn($v)=>$v['instance']===$module->InstanceID)===[],'Later scan created objects');
+        check(IPS_GetChildrenIDs($module->InstanceID)===[$existing],'Later scan created objects');
         $GLOBALS['testInternalVisualizationUpdate']=end($module->updates);
         check(!isset($payload['config']['instanceFooter'], $payload['config']['externalFooter']),'Footer configuration retained');
     });

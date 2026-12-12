@@ -174,7 +174,7 @@ $tests['invalid setpoints, modes and timer values never connect'] = static funct
         ['Anpassung_Temp', 5.1], ['Anpassung_RBE', 35.1], ['Anpassung_RBE', -0.1],
         ['Mode_WW', 5], ['Mode_Heizung', 0.5], ['Mode_Kuehlung', 2],
         ['set_223', -3601], ['set_505', 82801], ['set_223', 0.5],
-        ['set_223junk', 0], ['Anpassung_WW', NAN], ['Anpassung_WW', INF],
+        ['set_223junk', 0], ['set_283', 0], ['set_300', 0], ['set_405', 0], ['set_0223', 0], ['Anpassung_WW', NAN], ['Anpassung_WW', INF],
         ['Anpassung_WW', '50'], ['Anpassung_WW', []]
     ];
     withoutConnection(static function (Luxtronik $module) use ($invalid): void {
@@ -194,7 +194,7 @@ $tests['valid writes preserve signed scaling, boundaries and timer encoding'] = 
         ['Anpassung_WW', 50.1, 105, 501], ['Anpassung_Temp', -5, 1, 4294967246],
         ['Anpassung_Temp', 5, 1, 50], ['Anpassung_RBE', 0, 1148, 0],
         ['Anpassung_RBE', 35, 1148, 350], ['Mode_WW', 4, 4, 4],
-        ['Mode_Kuehlung', 1, 108, 1], ['set_223', -3600, 223, 0], ['set_505', 82800, 505, 86400]
+        ['Mode_Kuehlung', 1, 108, 1], ['set_223', -3600, 223, 0], ['set_282', 0, 282, 3600], ['set_406', 0, 406, 3600], ['set_505', 82800, 505, 86400]
     ];
     $exchanges = [];
     foreach ($cases as [$_, $__, $parameter, $raw]) {
@@ -229,8 +229,8 @@ $tests['fragmented replies update selected custom IDs and remove them on deselec
         $module->properties['IDListe'] = '[{"id":276,"enabled":true}]';
         $module->Update();
         check(GetValue($module->GetIDForIdent('ID_276')) === '123', 'Custom value missing');
-        $module->properties['IDListe'] = '[]';
-        $module->Update();
+        $module->properties['IDListe'] = '[{"id":276,"enabled":false}]';
+        $module->ApplyChanges();
         check($module->GetIDForIdent('ID_276') === false, 'Deselected custom variable survives');
     });
 };

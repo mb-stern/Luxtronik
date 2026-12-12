@@ -176,6 +176,75 @@ $tests['inactive instances migrate every retained Java control and schedule and 
     }
     check(IPS_GetVariable($module->GetIDForIdent('set_300'))['VariableProfile'] === 'Mein.Profil', 'Unrelated variable was migrated');
 };
+$tests['missing electricity meter preserves JAZ identity and last value'] = static function():void {
+    $m = new Luxtronik();
+    $m->RegisterVariableFloat('jazfaktor','Meine JAZ');
+    $id = $m->GetIDForIdent('jazfaktor');
+    $GLOBALS['testVariables'][$id]['value'] = 3.8;
+    $m->properties['kwhin'] = 999999;
+    $m->ApplyChanges();
+    check($m->GetIDForIdent('jazfaktor') === $id && IPS_GetName($id) === 'Meine JAZ'
+        && GetValue($id) === 3.8, 'Missing meter removed or reset JAZ');
+};
+
+$tests['invalid lists never become deselections on save, poll or migration'] = static function():void {
+    $m = new Luxtronik();
+    $ids = [];
+    foreach (['Aussentemperatur','EEV_Heizen','SHI_Offset_Heizen'] as $ident) {
+        $m->RegisterVariableFloat($ident,'Mein '.$ident);
+        $ids[$ident] = $m->GetIDForIdent($ident);
+    }
+    foreach (['IDListe','SHIControlList'] as $name) {
+        foreach (['{','{}','null','[false]','[{"id":15,"enabled":"false"}]','[{"id":15,"enabled":false},{}]'] as $raw) {
+            $m->properties[$name] = $raw;
+            $m->ApplyChanges();
+            $m->Update();
+            check($m->status === 205 && $m->timers['UpdateTimer'] === 0, 'Broken list accepted');
+            json_decode($m->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
+            foreach ($ids as $ident=>$id) check($m->GetIDForIdent($ident) === $id, 'Object removed on invalid list');
+        }
+        $m->properties[$name] = '[]';
+    }
+    $m->ApplyChanges();
+    foreach ($ids as $ident=>$id) check($m->GetIDForIdent($ident) === $id, 'Missing row removed existing object');
+    $mixed = ['configuration'=>['IDListe'=>'[10,{"id":15,"enabled":true,"preferredSource":"modbus"}]']];
+    $migrated = $m->Migrate(json_encode($mixed));
+    check(json_decode(json_decode($migrated,true)['configuration']['IDListe'],true)[1]['preferredSource']==='modbus'
+        && $m->Migrate($migrated)==='', 'Migration lost preferred source or was not stable');
+    $mixed['configuration']['IDListe']='[{"id":15,"visualizationFooter":true},{"id":400001,"visualizationFooter":true},{"id":310002,"visualizationFooter":true}]';
+    check($m->Migrate(json_encode($mixed))==='', 'Legacy footer flags migrated into enabled points');
+    $m->properties['IDListe']=$mixed['configuration']['IDListe'];
+    $m->ApplyChanges();
+    check($m->status===104, 'Legacy footer flags rejected');
+    foreach ($ids as $ident=>$id) check($m->GetIDForIdent($ident)===$id,'Legacy footer flags deleted existing points');
+    $mixed['configuration']['IDListe']='[10,{}]';
+    check($m->Migrate(json_encode($mixed))==='', 'Corrupt legacy data silently truncated');
+};
+
+$tests['all 160 time settings and seven controls share one measurement and parameter frame per save'] = static function():void {
+    $values = array_fill(0,276,0);
+    $values[18] = 485;
+    $params = array_fill(0,1149,7200);
+    $params[1] = 15;
+    $params[1148] = 215;
+    withServer([[pack('N*',3004,0),frame(3004,$values)],[pack('N*',3003,0),frame(3003,$params)]],
+        static function(Luxtronik $m):void {
+            foreach (['Week','Weekend','Day'] as $group) {
+                $m->properties['HZ_Timer'.$group.'Visible'] = 3;
+                $m->properties['BW_Timer'.$group.'Visible'] = 5;
+            }
+            foreach (['Heizung','Kuehlung','Warmwasser','Schwimmbad','Tempset','WWset','RBEset'] as $key)
+                $m->properties[$key.'Visible'] = true;
+            $m->ApplyChanges();
+            foreach ([...range(223,282),...range(406,505)] as $index)
+                check(GetValue($m->GetIDForIdent('set_'.$index))===3600, 'Missing timer '.$index);
+            check(GetValue($m->GetIDForIdent('Anpassung_WW'))===48.5
+                && GetValue($m->GetIDForIdent('Anpassung_Temp'))===1.5
+                && GetValue($m->GetIDForIdent('Anpassung_RBE'))===21.5, 'Missing shared control feedback');
+            check(!array_filter($m->debugMessages, static fn($entry)=>$entry[0]==='Socketverbindung'), 'Extra Java connection');
+        });
+};
+
 $failed=0;foreach($tests as $name=>$test) {
     try {$test();echo "PASS $name\n";} catch(Throwable $error) {++$failed;fwrite(STDERR,"FAIL $name: ".$error->getMessage()."\n");}
 }

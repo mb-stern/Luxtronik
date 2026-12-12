@@ -95,63 +95,54 @@ class Luxtronik extends IPSModuleStrict
             return $visualizationChanged ? json_encode($data) : '';
         }
 
-        // IDListe ist als JSON-String gespeichert
-        $raw = json_decode($data['configuration']['IDListe'], true);
-        if (!is_array($raw) || empty($raw)) {
-            // Nichts Sinnvolles drin
-            return $visualizationChanged ? json_encode($data) : '';
-        }
-
-        // Prüfen: schon neues Format? (id + enabled)
-        $alreadyNew = true;
-        foreach ($raw as $row) {
-            if (!is_array($row) || !array_key_exists('id', $row) || !array_key_exists('enabled', $row)) {
-                $alreadyNew = false;
-                break;
-            }
-        }
-        if ($alreadyNew) {
-            // Schon migriert -> nichts ändern
-            return $visualizationChanged ? json_encode($data) : '';
-        }
-
-        // --- Migration: alte IDs -> [{enabled, id}] ---
-        $new  = [];
-        $seen = [];
-
-        foreach ($raw as $row) {
-            $id      = 0;
-            $enabled = true; // Default TRUE für alte Einträge
-
-            if (is_int($row) || (is_string($row) && ctype_digit($row))) {
-                // Früher: Nur nackte IDs
-                $id = (int)$row;
-            } elseif (is_array($row)) {
-                // Falls jemand zwischendurch schon "id" verwendet hat
-                $id = (int)($row['id'] ?? 0);
-                if (array_key_exists('enabled', $row)) {
-                    $enabled = (bool)$row['enabled'];
+        // Only migrate complete legacy lists. Never discard broken rows or source preferences.
+        $encoded = $data['configuration']['IDListe'];
+        $rows = is_string($encoded) ? json_decode($encoded, true) : null;
+        if (is_array($rows) && array_is_list($rows) && str_starts_with(ltrim($encoded), '[')) {
+            $changed = false;
+            foreach ($rows as $key => $row) {
+                if (is_int($row) || (is_string($row) && ctype_digit($row))) {
+                    $rows[$key] = ['id' => (int)$row, 'enabled' => true];
+                    $changed = true;
+                } elseif (is_array($row) && isset($row['id']) && !array_key_exists('enabled', $row)
+                    && !array_key_exists('visualizationFooter', $row)) {
+                    $rows[$key]['enabled'] = true;
+                    $changed = true;
                 }
             }
-
-            if ($id > 0 && !isset($seen[$id])) {
-                $seen[$id] = true;
-                $new[]     = ['enabled' => $enabled, 'id' => $id];
+            if ($changed && $this->ValidSelectionRows($rows)) {
+                $data['configuration']['IDListe'] = json_encode($rows, JSON_THROW_ON_ERROR);
+                return json_encode($data, JSON_THROW_ON_ERROR);
             }
         }
+        return $visualizationChanged ? json_encode($data) : '';
+    }
 
-        if (empty($new)) {
-            // Keine brauchbaren IDs gefunden -> nichts ändern
-            return $visualizationChanged ? json_encode($data) : '';
+    private function ValidSelectionRows(array $rows): bool
+    {
+        $seen = [];
+        foreach ($rows as $row) {
+            if (!is_array($row) || !isset($row['id'])) return false;
+            // Old footer-only rows are neither an activation nor a deselection.
+            $footerOnly = !array_key_exists('enabled', $row) && is_bool($row['visualizationFooter'] ?? null);
+            if (!$footerOnly && !is_bool($row['enabled'] ?? null)) return false;
+            $id = $row['id'];
+            if ((!is_int($id) && !(is_string($id) && ctype_digit($id))) || (int)$id <= 0 || isset($seen[(int)$id])) return false;
+            if (isset($row['preferredSource']) && !in_array($row['preferredSource'], ['java', 'websocket', 'modbus', ''], true)) return false;
+            $seen[(int)$id] = true;
         }
+        return true;
+    }
 
-        // Sortieren wie vorher
-        usort($new, fn($a, $b) => $a['id'] <=> $b['id']);
-
-        // Zurück in die Konfiguration (wieder als JSON-String)
-        $data['configuration']['IDListe'] = json_encode($new);
-
-        return json_encode($data);
+    private function InvalidSelectionProperty(): ?string
+    {
+        foreach (['IDListe', 'SHIControlList'] as $name) {
+            $raw = $this->ReadPropertyString($name);
+            $rows = json_decode($raw, true);
+            if (!str_starts_with(ltrim($raw), '[') || !is_array($rows) || !array_is_list($rows)
+                || !$this->ValidSelectionRows($rows)) return $name;
+        }
+        return null;
     }
 
     private function DeviceAddressConfigured(): bool
@@ -173,11 +164,17 @@ class Luxtronik extends IPSModuleStrict
                 ? INSTANCE_VISUALIZATION_TYPE_HTML_FULLSCREEN
                 : 1
         );
+        $this->SetTimerInterval('UpdateTimer', 0);
+        $this->DisableSHIActions();
+        $invalid = $this->InvalidSelectionProperty();
+        if ($invalid !== null) {
+            $this->SetStatus(205);
+            $this->LogMessage('Ungültige Auswahlliste ' . $invalid . '. Variablen bleiben erhalten. Bitte die gesicherte Konfiguration wiederherstellen.', KL_ERROR);
+            return;
+        }
         $this->SyncWebVariableSelection();
         $this->UpdateStoredVariablePresentations();
         $this->RefreshVisualization(true);
-
-        $this->DisableSHIActions();
 
         if (!$this->ReadPropertyBoolean('InstanceStatus')) {
             $this->SetTimerInterval('UpdateTimer', 0);
@@ -186,29 +183,14 @@ class Luxtronik extends IPSModuleStrict
             return;
         }
 
-        $this->SetStatus(102); // Instanz aktiv
-
-        $this->SyncSHIControlVariables();
+        $this->SetStatus($this->DeviceAddressConfigured() ? 102 : 104);
         $this->SyncSHIReadVariables();
-
-        // Timer für Aktualisierung aktualisieren
-        $this->SetTimerInterval('UpdateTimer', $this->ReadPropertyInteger('UpdateInterval') * 1000);
-    
-        // Hole die IP-Adresse und andere Konfigurationseinstellungen
-        $ipAddress = $this->ReadPropertyString('IPAddress');
-        $port = $this->ReadPropertyInteger('Port');
-
-        // Überprüfe, ob die IP-Adresse nicht die Muster-IP ist
-        if (!$this->DeviceAddressConfigured())
-        {
-            $this->SetTimerInterval('UpdateTimer', 0);
-            $this->SetStatus(104);
-            $this->SendDebug("Konfiguration", "IP-Adresse ist nicht konfiguriert", 0);   
-        } 
-        else 
-        {
-            // Bei Änderungen am Konfigurationsformular oder bei der Initialisierung auslösen
-            $this->Update();
+        // Only an explicit deselection on Apply may remove a Java measurement.
+        foreach ($this->MeasurementRows() as $row) {
+            $id = (int)$row['id'];
+            if (($row['enabled'] ?? null) === false && $id < self::MAX_RESPONSE_VALUES) {
+                $this->DeleteVariableIfExists($this->GetDataPointConfig($id)['name']);
+            }
         }
 
         // Überprüfen, ob die Checkboxen im Konfigurationsformuler zum erstellen der Variablen aktiviert sind
@@ -231,8 +213,6 @@ class Luxtronik extends IPSModuleStrict
         if ($heizungVisible) 
         {
             $this->RegisterNativeControlVariable('Mode_Heizung', 'Modus Heizung', 0);
-            $this->getParameter('Mode_Heizung');
-            $Value = $this->GetValue('Mode_Heizung');
             $this->EnableAction('Mode_Heizung');
         } 
         else 
@@ -243,8 +223,6 @@ class Luxtronik extends IPSModuleStrict
         if ($warmwasserVisible) 
         {
             $this->RegisterNativeControlVariable('Mode_WW', 'Modus Warmwasser', 1);
-            $this->getParameter('Mode_WW');
-            $Value = $this->GetValue('Mode_WW');
             $this->EnableAction('Mode_WW');
         } 
         else 
@@ -255,8 +233,6 @@ class Luxtronik extends IPSModuleStrict
         if ($kuehlungVisible) 
         {
             $this->RegisterNativeControlVariable('Mode_Kuehlung', 'Modus Kühlung', 2);
-            $this->getParameter('Mode_Kuehlung');
-            $Value = $this->GetValue('Mode_Kuehlung');   
             $this->EnableAction('Mode_Kuehlung');
         } 
         else 
@@ -267,8 +243,6 @@ class Luxtronik extends IPSModuleStrict
         if ($tempsetVisible) 
         {
             $this->RegisterNativeControlVariable('Anpassung_Temp', 'Temperaturkorrektur', 3);
-            if (!$this->UsesModbusWrite('Anpassung_Temp')) $this->getParameter('Anpassung_Temp');
-            $Value = $this->GetValue('Anpassung_Temp'); 
             $this->EnableAction('Anpassung_Temp');
         } 
         else 
@@ -279,8 +253,6 @@ class Luxtronik extends IPSModuleStrict
         if ($wwsetVisible) 
         {
             $this->RegisterNativeControlVariable('Anpassung_WW', 'Warmwasser Soll', 4);
-            if (!$this->UsesModbusWrite('Anpassung_WW')) $this->getParameter('Anpassung_WW');
-            $Value = $this->GetValue('Anpassung_WW'); 
             $this->EnableAction('Anpassung_WW');
         } 
         else 
@@ -291,7 +263,6 @@ class Luxtronik extends IPSModuleStrict
         if ($schwimmbadVisible) 
         {
             $this->RegisterNativeControlVariable('Mode_Schwimmbad', 'Modus Schwimmbad', 5);
-            $this->getParameter('Mode_Schwimmbad');
             $this->EnableAction('Mode_Schwimmbad');
         } 
         else 
@@ -302,8 +273,6 @@ class Luxtronik extends IPSModuleStrict
         if ($rbesetVisible) 
         {
             $this->RegisterNativeControlVariable('Anpassung_RBE', 'Raumtemperatur Soll', 6);
-            if (!$this->UsesModbusWrite('Anpassung_RBE')) $this->getParameter('Anpassung_RBE');
-            $Value = $this->GetValue('Anpassung_RBE'); 
             $this->EnableAction('Anpassung_RBE');
         } 
         else 
@@ -321,8 +290,10 @@ class Luxtronik extends IPSModuleStrict
             if ($created) {
                 $this->SetValueIfChanged('jazfaktor', 0);
             }
-        } else {
+        } elseif ($jazVarId === 0) {
             $this->UnregisterVariable('jazfaktor');
+        } else {
+            $this->SendDebug('JAZ', 'Stromzähler fehlt. Bisheriger JAZ-Wert bleibt erhalten.', 0);
         }
 
         //Variabelerstellung Timer Woche Heizung
@@ -387,8 +358,6 @@ class Luxtronik extends IPSModuleStrict
             {
                 $this->RegisterNativeControlVariable($id, $name, $position++);
                 $this->EnableAction($id);
-                // holt Wert von der Lux und schreibt intern per $this->SetValueIfChanged(...)
-                $this->getParameter($id);
             }
         } 
         
@@ -463,8 +432,6 @@ class Luxtronik extends IPSModuleStrict
             foreach ($ids as $id => $name) 
             {
                 $this->RegisterNativeControlVariable($id, $name, $position++);
-                $this->getParameter($id);
-                $this->GetValue($id);
                 $this->EnableAction($id);
             }
         } 
@@ -548,8 +515,6 @@ class Luxtronik extends IPSModuleStrict
             foreach ($ids as $id => $name) 
             {
                 $this->RegisterNativeControlVariable($id, $name, $position++);
-                $this->getParameter($id);
-                $this->GetValue($id);
                 $this->EnableAction($id);
             }
         } 
@@ -661,8 +626,6 @@ class Luxtronik extends IPSModuleStrict
             foreach ($ids as $id => $name) 
             {
                 $this->RegisterNativeControlVariable($id, $name, $position++);
-                $this->getParameter($id);
-                $this->GetValue($id);
                 $this->EnableAction($id);
             }
         } 
@@ -778,8 +741,6 @@ class Luxtronik extends IPSModuleStrict
             foreach ($ids as $id => $name) 
             {
                 $this->RegisterNativeControlVariable($id, $name, $position++);
-                $this->getParameter($id);
-                $this->GetValue($id);
                 $this->EnableAction($id);
             }
         } 
@@ -934,8 +895,6 @@ class Luxtronik extends IPSModuleStrict
             foreach ($ids as $id => $name) 
             {
                 $this->RegisterNativeControlVariable($id, $name, $position++);
-                $this->getParameter($id);
-                $this->GetValue($id);
                 $this->EnableAction($id);
             }
         } 
@@ -957,7 +916,12 @@ class Luxtronik extends IPSModuleStrict
         }
         // Rebind after configuration-created values (including COP/JAZ) exist.
         $this->SyncSHIControlVariables(true);
-        $this->RefreshDerivedMeasurements();
+        if ($this->DeviceAddressConfigured()) {
+            $this->Update();
+            $this->SetTimerInterval('UpdateTimer', $this->ReadPropertyInteger('UpdateInterval') * 1000);
+        } else {
+            $this->RefreshDerivedMeasurements();
+        }
         $this->RefreshVisualization(true);
     }
 
@@ -984,8 +948,7 @@ class Luxtronik extends IPSModuleStrict
                 return;
             }
 
-        // Parameterbereich von 'set_223' bis 'set_505'
-        if (strpos($Ident, 'set_') === 0 && intval(substr($Ident, 4)) >= 223 && intval(substr($Ident, 4)) <= 505) 
+        if (str_starts_with($Ident, 'set_'))
         {
             // Funktionen aufrufen
             if ($this->setParameter($Ident, $Value)) {
@@ -1012,6 +975,12 @@ class Luxtronik extends IPSModuleStrict
 
     private function BuildConfigurationForm(): string
     {
+        $invalid = $this->InvalidSelectionProperty();
+        if ($invalid !== null) {
+            return json_encode(['elements' => [['type'=>'Label', 'caption'=>'Ungültige Auswahlliste ' . $invalid
+                . '. Zum Schutz bestehender Variablen bitte die gesicherte Konfiguration wiederherstellen.']],
+                'status'=>[['code'=>205,'icon'=>'error','caption'=>'Ungültige Auswahlliste']]], JSON_THROW_ON_ERROR);
+        }
         $controlCaptions = $this->TimerControlWriteCaptions();
         // Namen und IDs kommen direkt aus der zentralen ID-Konfiguration
         // am Schluss dieser module.php. Eine separate Java-Datensatzdatei ist
@@ -1030,7 +999,7 @@ class Luxtronik extends IPSModuleStrict
         foreach ($saved as $row) {
             if (is_array($row) && isset($row['id'])) {
                 $id = (int)$row['id'];
-                $enabledMap[$id] = (bool)($row['enabled'] ?? true);
+                $enabledMap[$id] = (bool)($row['enabled'] ?? false);
                 if ($id > 0 && !isset($dataset[$id])) {
                     $dataset[$id] = 'ID_' . $id;
                 }
@@ -1296,6 +1265,8 @@ class Luxtronik extends IPSModuleStrict
             return;
         }
 
+        if ($this->InvalidSelectionProperty() !== null) return;
+
         // Namen der Variablen direkt aus der zentralen ID-Konfiguration laden.
         $java_dataset = [];
         foreach (self::DATA_POINT_CONFIG as $id => $config) {
@@ -1346,11 +1317,6 @@ class Luxtronik extends IPSModuleStrict
                 $graphicValues[$i] = $this->convertValueBasedOnID($daten_raw[$i], $i);
             }
 
-            // Publish selected values after the preferred and replacement sources have been read.
-            if (!isset($enabledIds[$i])) {
-                // Variable löschen, da nicht ausgewählt
-                $this->DeleteVariableIfExists($java_dataset[$i] ?? ('ID_' . $i));
-            }
             if (isset($enabledIds[$i]) || isset($graphicPoints[$i])) {
                 $this->SendDebug('Java gelesen', ($java_dataset[$i] ?? ('ID_' . $i)) . ": 3004, ID $i", 0);
             }
@@ -1656,6 +1622,14 @@ class Luxtronik extends IPSModuleStrict
         $this->SetBuffer('ControlSources',json_encode($controlSources,JSON_THROW_ON_ERROR|JSON_PRESERVE_ZERO_FRACTION));
         $datenRaw=$this->ReadData(3003);
         if($datenRaw===null || $source!==$this->VisualizationSourceKey()) return;
+        foreach (IPS_GetChildrenIDs($this->InstanceID) as $child) {
+            if (!IPS_VariableExists($child)) continue;
+            $ident = IPS_GetObject($child)['ObjectIdent'];
+            $index = $this->ScheduleIndex($ident);
+            if ($index !== null && isset($datenRaw[$index])) {
+                $this->SetValueIfChanged($ident, $datenRaw[$index] - 3600);
+            }
+        }
         foreach($targets as $ident=>$target) {
             $index=$target['index'];
             if(!array_key_exists($index,$datenRaw)) continue;
@@ -1694,6 +1668,13 @@ class Luxtronik extends IPSModuleStrict
         $this->SetBuffer('ControlSources',json_encode($cache,JSON_THROW_ON_ERROR|JSON_PRESERVE_ZERO_FRACTION));
     }
 
+    private function ScheduleIndex(string $ident): ?int
+    {
+        if (!preg_match('/^set_([0-9]{3})$/D', $ident, $match)) return null;
+        $index = (int)$match[1];
+        return ($index >= 223 && $index <= 282) || ($index >= 406 && $index <= 505) ? $index : null;
+    }
+
     private function setParameter(string $type, mixed $value): bool
     {
         if ((!is_int($value) && !is_float($value)) || !is_finite((float)$value)) {
@@ -1725,9 +1706,8 @@ class Luxtronik extends IPSModuleStrict
                 throw new InvalidArgumentException("Ungültige Betriebsart für $type.");
             }
             $rawValue = (int)$value;
-        } elseif (preg_match('/^set_([0-9]+)$/D', $type, $matches)) {
-            $parameter = (int)$matches[1];
-            if ($parameter < 223 || $parameter > 505 || $value < -3600 || $value > 82800 || floor($value) != $value) {
+        } elseif (($parameter = $this->ScheduleIndex($type)) !== null) {
+            if ($value < -3600 || $value > 82800 || floor($value) != $value) {
                 throw new InvalidArgumentException('Ungültiger Timerparameter oder Zeitwert.');
             }
             $rawValue = (int)$value + 3600;
@@ -1807,8 +1787,8 @@ class Luxtronik extends IPSModuleStrict
         
             default: // Hier werden die ganzen Timer geholt
                 if (strpos($mode, 'set_') === 0) {
-                    $index = (int) substr($mode, 4);
-                    if ($index >= 223 && $index <= 505 && isset($datenRaw[$index])) {
+                    $index = $this->ScheduleIndex($mode);
+                    if ($index !== null && isset($datenRaw[$index])) {
                         $this->SetValueIfChanged($mode, $datenRaw[$index] - 3600);
                     }
                 }

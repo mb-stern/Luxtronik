@@ -515,6 +515,7 @@ trait LuxtronikVisualization
     #wp-luxtronik-dialog a { color: inherit; }
     #wp-luxtronik-help { margin: 0; font-size: 14px; }
     #wp-luxtronik-help:empty { display: none; }
+    #wp-luxtronik-password { width: min(36vw, 13em); min-width: 0; padding: 6px; margin-right: 6px; font: inherit; }
     #wp-luxtronik-login { display: flex; margin: 0; flex: 0 0 auto; }
     #wp-luxtronik-device { display: flex; flex-direction: column; align-items: center; flex: 0 0 auto; padding: 16px; border-radius: 14px; background: color-mix(in srgb, var(--wp-dialog-color, CanvasText) 6%, var(--wp-dialog-background, Canvas)); }
     #wp-luxtronik-display { display: block; width: min(100%, max(0px, calc((100vh - 216px) * 2.5 + 16px))); width: min(100%, max(0px, calc((100dvh - 216px) * 2.5 + 16px))); height: auto; flex: 0 0 auto; background: #0000ff; image-rendering: pixelated; border: 8px solid #252a30; border-radius: 5px; box-sizing: border-box; cursor: pointer; touch-action: manipulation; }
@@ -550,7 +551,8 @@ trait LuxtronikVisualization
 <dialog id="wp-luxtronik-dialog" aria-label="Reglerdisplay">
     <div class="wp-luxtronik-header">
         <a id="wp-luxtronik-external" target="_blank" rel="noopener noreferrer" aria-label="Originalinterface öffnen" title="Originalinterface öffnen"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7M7 7H17V17"/></svg></a>
-        <form id="wp-luxtronik-login">
+        <form id="wp-luxtronik-login" autocomplete="off">
+            <input hidden id="wp-luxtronik-password" type="password" autocomplete="off" maxlength="256" aria-label="Webinterface-Passwort" placeholder="Passwort">
             <button type="submit" aria-label="Erneut verbinden" title="Erneut verbinden"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 3V9H15M21 9A9 9 0 1 0 18.35 18.35"/></svg></button>
         </form>
         <button id="wp-luxtronik-close" type="button" aria-label="Schließen" title="Schließen"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M6 6L18 18M18 6L6 18"/></svg></button>
@@ -585,7 +587,6 @@ HTML;
             'fullConfigurationPreview'   => $this->ReadPropertyBoolean('FullConfigurationPreview'),
             'luxtronikWebInterfaceURL'    => $this->GetLuxtronikWebInterfaceURL(),
             'luxtronikWebInterfacePaths'  => trim($this->ReadPropertyString('LuxtronikWebInterfaceURL')) === '' ? self::WEB_INTERFACE_PATHS : null,
-            'luxtronikWebSocketPassword' => $this->ReadPropertyString('WebSocketPassword'),
             'heatingPumpType'            => $this->ReadPropertyString('VisualizationHeatPumpType') === 'G2W' ? 'G2W' : 'A2W',
             'sourceInletTemperature'     => $this->DataKey('SourceInletTemperature', 'sourceInletTemperature'),
             'sourceOutletTemperature'    => $this->DataKey('SourceOutletTemperature', 'sourceOutletTemperature'),
@@ -2503,6 +2504,14 @@ window.SymconHeatPump = {
         const luxtronikDialog = document.getElementById('wp-luxtronik-dialog');
         const luxtronikExternal = document.getElementById('wp-luxtronik-external');
         const luxtronikCanvas = document.getElementById('wp-luxtronik-display');
+        const loginInput = document.getElementById('wp-luxtronik-password');
+        // Browser sessions authenticate independently. Never include Symcon credentials in tile data.
+        let displayPassword = null;
+        const forgetDisplayLogin = () => {
+            displayPassword = null;
+            loginInput.value = '';
+            loginInput.hidden = true;
+        };
         const luxtronikHelp = document.getElementById('wp-luxtronik-help');
         const luxtronikControls = document.getElementById('wp-luxtronik-controls');
         let luxtronikSocket = null;
@@ -2562,6 +2571,8 @@ window.SymconHeatPump = {
         };
         const failLuxtronik = (message) => {
             stopLuxtronik();
+            forgetDisplayLogin();
+            loginInput.hidden = false;
             luxtronikHelp.textContent = message;
         };
         const retryLuxtronik = (message) => {
@@ -2746,6 +2757,12 @@ window.SymconHeatPump = {
                 luxtronikHelp.textContent = 'Der Browser unterstützt keine WebSockets. Bitte das Originalinterface öffnen.';
                 return;
             }
+            if (displayPassword === null) {
+                loginInput.hidden = false;
+                luxtronikHelp.textContent = 'Webinterface-Passwort für ' + url.hostname + ' eingeben und ↻ drücken. Verbindung unverschlüsselt (Port 8214).';
+                loginInput.focus();
+                return;
+            }
             url.protocol = 'ws:';
             url.port = '8214';
             url.pathname = '/';
@@ -2758,12 +2775,7 @@ window.SymconHeatPump = {
                 socket.onopen = () => {
                     if (luxtronikSocket !== socket) return;
                     luxtronikConnectedAt = Date.now();
-                    const password = String(currentConfig.luxtronikWebSocketPassword ?? '999999');
-                    if (password.length>256 || /[;\r\n\x00]/.test(password)) {
-                        failLuxtronik('Das Passwort in der Instanzkonfiguration enthält unzulässige Zeichen.');
-                        return;
-                    }
-                    socket.send('LOGIN;' + (password || '0'));
+                    socket.send('LOGIN;' + (displayPassword || '0'));
                     luxtronikHelp.textContent = 'Anmeldung gesendet – warte auf die Geräteanzeige …';
                     luxtronikRefresh = setInterval(() => {
                         if (luxtronikSocket === socket && socket.readyState === WebSocket.OPEN) socket.send('REFRESH');
@@ -2843,6 +2855,7 @@ window.SymconHeatPump = {
         });
         const closeLuxtronikWebInterface = () => {
             if (!luxtronikDialog) return;
+            forgetDisplayLogin();
             stopLuxtronik();
             if (typeof luxtronikDialog.close === 'function') luxtronikDialog.close();
             else luxtronikDialog.removeAttribute('open');
@@ -2855,12 +2868,12 @@ window.SymconHeatPump = {
             connectLuxtronik();
         };
         if (luxtronikDialog) {
-            luxtronikDialog.addEventListener('close', () => { if (!luxtronikDialog.open) stopLuxtronik(); });
+            luxtronikDialog.addEventListener('close', () => { if (!luxtronikDialog.open) { forgetDisplayLogin(); stopLuxtronik(); } });
             luxtronikDialog.addEventListener('cancel', (event) => {
                 event.preventDefault();
                 closeLuxtronikWebInterface();
             });
-            window.addEventListener('pagehide', stopLuxtronik);
+            window.addEventListener('pagehide', closeLuxtronikWebInterface);
             window.addEventListener('blur', releaseLuxtronikButton);
             document.addEventListener('visibilitychange', () => {
                 if (!document.hidden && luxtronikDialog.open && luxtronikReconnectOnVisible) connectLuxtronik(true);
@@ -2868,6 +2881,17 @@ window.SymconHeatPump = {
             document.getElementById('wp-luxtronik-close').addEventListener('click', closeLuxtronikWebInterface);
             document.getElementById('wp-luxtronik-login').addEventListener('submit', (event) => {
                 event.preventDefault();
+                if (!luxtronikDialog.open) return;
+                if (!loginInput.hidden) {
+                    const password = loginInput.value;
+                    loginInput.value = '';
+                    if (new TextEncoder().encode(password).length > 256 || /[;\r\n\x00]/.test(password)) {
+                        failLuxtronik('Das Passwort enthält unzulässige Zeichen oder ist zu lang.');
+                        return;
+                    }
+                    displayPassword = password;
+                    loginInput.hidden = true;
+                }
                 connectLuxtronik();
             });
             for (const button of luxtronikControls.querySelectorAll('[data-luxtronik-turn]')) {

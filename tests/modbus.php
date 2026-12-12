@@ -1293,5 +1293,20 @@ $tests['SHI table uses web names and a single short example instead of prerequis
     check(str_contains($m->GetConfigurationForm(),'Beispiel:') && str_contains($m->GetConfigurationForm(),'+1,0 K'),'Short control example missing');
 };
 
+$tests['SHI script access is scoped to each selected target unless direct API access is explicit'] = static function():void {
+    $requests=withSHI(static function(Luxtronik $m):void {
+        $m->properties['CommunicationMode']='java';
+        $m->properties['SHIControlList']='[{"id":310002,"enabled":true}]';
+        shiThrows(fn()=>$m->SetSHIValue('SHI_Zirkulation_Start',1));
+        shiThrows(fn()=>$m->RequestAction('SHI_Zirkulation_Start',1));
+        shiThrows(fn()=>$m->SetSHIValue('Anpassung_WW',45));
+        check($m->SetSHIValue('Anpassung_Temp',1.0),'Selected offset failed');
+        $m->properties['CommunicationMode']='modbus';
+        check($m->SetSHIValue('SHI_Zirkulation_Start',1),'Explicit API access rejected');
+    },['discrete'=>[10000=>1,10001=>1]]);
+    $writes=array_filter($requests,static fn($r)=>$r['function']===16);
+    check(array_column($writes,'address')===[10000,10002,10070],'Unexpected direct write or missing dependency');
+};
+
 $failed=0;foreach ($tests as $name=>$test) {try {$test();echo 'PASS '.$name."\n";}catch(Throwable $e){++$failed;fwrite(STDERR,'FAIL '.$name.': '.$e->getMessage()."\n");}}
 echo count($tests).' tests, '.$failed." failures\n";if ($failed) exit(1);

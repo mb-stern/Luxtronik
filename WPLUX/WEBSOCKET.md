@@ -49,8 +49,11 @@ Die gespeicherten Verbindungseinstellungen werden verwendet. Die Diagnose erstel
 keine Variablen und schreibt keine Reglerparameter. Sie benötigt keine geöffnete Visu
 und funktioniert auch bei HTTPS, weil der Browser keine Diagnose-Verbindung aufbaut.
 In der Visu bleibt das LUX-Gerätedisplay mit Bedienung und Erneut verbinden.
-Die Anmeldung verwendet das in der Instanz gespeicherte Webinterface-Passwort;
-eine erneute Passworteingabe in der Visu entfällt. Das LUX-Fenster folgt dem Symcon-Design.
+Für die direkte Displayverbindung das Passwort beim Öffnen des Dialogs eingeben.
+Das Eingabefeld wird nach dem Absenden geleert. Die automatische Wiederverbindung
+verwendet das Passwort nur bis zum Schliessen des Dialogs oder einem Wechsel des
+Zielhosts. Die Kachel erhält das in der Instanz gespeicherte Passwort nicht.
+Die unverschlüsselte Verbindung auf Port 8214 nur im vertrauten Netz verwenden.
 
 Der erste Gerätebericht enthielt 104 Einträge auf zehn Informationsseiten. `count`
 ist die Zahl der Roh-Einträge, `mappedCount` die Zahl der daraus zugeordneten

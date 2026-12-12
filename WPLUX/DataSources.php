@@ -6,6 +6,7 @@ trait LuxtronikDataSources
     /** Apply the displayed measurement list explicitly; never changes a write setting. */
     public function ApplyMeasurementSource(string $Source, string $Values): void
     {
+        if ($this->InvalidSelectionProperty() !== null) throw new RuntimeException('Ungültige Auswahlliste.');
         if(!in_array($Source,['java','websocket','modbus'],true)) throw new InvalidArgumentException('Unbekannte Lesequelle.');
         $displayed=json_decode($Values,true,512,JSON_THROW_ON_ERROR);
         if(!is_array($displayed) || !array_is_list($displayed) || !str_starts_with(ltrim($Values),'[')) throw new InvalidArgumentException('Ungültige Messwertliste.');
@@ -172,7 +173,7 @@ trait LuxtronikDataSources
         foreach(['IDListe','SHIControlList'] as $property)
             foreach(json_decode($this->ReadPropertyString($property),true)??[] as $row) {
                 $id=(int)($row['id']??0);
-                if(($selections[$id]['bank']??'')==='holding') $result[$id]=!empty($row['enabled']);
+                if(($selections[$id]['bank']??'')==='holding' && isset($row['enabled'])) $result[$id]=!empty($row['enabled']);
             }
         return $result;
     }
@@ -200,10 +201,12 @@ trait LuxtronikDataSources
     {
         $writes=$this->SHIWritingEnabled() && $this->ReadPropertyBoolean('InstanceStatus') && $this->InterfaceSupport('modbus')!==false;
         $pending=$this->PendingSHIWrite();
+        $selected=$this->SHIControlSelection();
         foreach($this->SHICatalog() as $point) {
             if($point['bank']!=='holding') continue;
-            if(!$this->SHIControlEnabled($point)) {
-                if($removeUnselected) $this->DeleteVariableIfExists($point['ident']);
+            $enabled=$selected[$point['selection']] ?? null;
+            if(!$enabled) {
+                if($removeUnselected && $enabled === false) $this->DeleteVariableIfExists($point['ident']);
                 elseif(@$this->GetIDForIdent($point['ident'])!==false) $this->DisableAction($point['ident']);
                 continue;
             }

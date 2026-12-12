@@ -632,9 +632,10 @@ trait LuxtronikWebEEV
 
     private function SyncWebVariableSelection(): void
     {
-        $selected=[];
-        foreach(json_decode($this->ReadPropertyString('IDListe'),true)??[] as $row) if(!empty($row['enabled'])) $selected[(int)$row['id']]=true;
-        foreach(self::WEB_ONLY_POINTS as $id=>$point) if(!isset($selected[$id])) $this->DeleteVariableIfExists($point['ident']);
+        foreach ($this->MeasurementRows() as $row) {
+            $point = self::WEB_ONLY_POINTS[(int)$row['id']] ?? null;
+            if ($point !== null && ($row['enabled'] ?? null) === false) $this->DeleteVariableIfExists($point['ident']);
+        }
     }
 
     public function GetWebEEVData(): string

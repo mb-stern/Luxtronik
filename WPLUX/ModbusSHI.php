@@ -543,9 +543,13 @@ trait LuxtronikModbusSHI
     public function SetSHIValue(string $Ident,mixed $Value): bool
     {
         $Ident=['Anpassung_Temp'=>'SHI_Offset_Heizen','Anpassung_WW'=>'SHI_Sollwert_Warmwasser','Anpassung_RBE'=>'SHI_Raumtemperatur_Soll'][$Ident]??$Ident;
+        if ($this->InvalidSelectionProperty() !== null) throw new RuntimeException('Ungültige Auswahlliste.');
         if (!$this->SHIWritingEnabled() || !$this->ReadPropertyBoolean('InstanceStatus')) throw new RuntimeException('SHI-Schreiben benötigt eine aktive Instanz und eine ausgewählte SHI-Steuervariable.');
         if($this->InterfaceSupport('modbus')===false) throw new RuntimeException('Die erkannte Firmware unterstützt Modbus/SHI laut Versionsvoraussetzung nicht.');
         $point=$this->SHIWriteDefinition($Ident);
+        if ($this->ReadPropertyString('CommunicationMode') !== 'modbus' && !$this->SHIControlEnabled($point)) {
+            throw new RuntimeException('Dieses SHI-Ziel ist nicht zur Bedienung ausgewählt.');
+        }
         $word=$this->EncodeSHIValue($point,$Value);
         $id=@$this->GetIDForIdent($Ident);
         if ($id!==false && IPS_VariableExists($id) && IPS_GetVariable($id)['VariableType']===1 && (float)$Value!==floor((float)$Value)) throw new InvalidArgumentException('Der Wert passt nicht zum bestehenden ganzzahligen Variablentyp.');
@@ -771,6 +775,7 @@ trait LuxtronikModbusSHI
             ['code'=>201,'icon'=>'error','caption'=>'SHI-Verbindung, Antwort oder Schreibbestätigung fehlerhaft'],
             ['code'=>202,'icon'=>'error','caption'=>'SHI-Verbindungseinstellungen ungültig'],
             ['code'=>203,'icon'=>'error','caption'=>'Keine verfügbaren SHI-Messwerte geliefert'],
+            ['code'=>205,'icon'=>'error','caption'=>'Ungültige Auswahlliste'],
             ['code'=>204,'icon'=>'error','caption'=>'Messwerte teilweise verfügbar (Modbus/Java)']];
         return $form;
     }
