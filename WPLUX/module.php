@@ -1237,10 +1237,10 @@ class Luxtronik extends IPSModuleStrict
 
     public function Update(): void
     {
-        $this->RunWithInstanceInterface(fn() => $this->UpdateInstance(), 'Aktualisierung');
+        $this->RunWithInstanceInterface(fn() => $this->UpdateInstance());
     }
 
-    private function RunWithInstanceInterface(callable $callback, string $operation, mixed $fallback = null): mixed
+    private function RunWithInstanceInterface(callable $callback, ?string $operation = null, mixed $fallback = null): mixed
     {
         if (!IPS_InstanceExists($this->InstanceID)) return $fallback;
         $previous = null;
@@ -1254,7 +1254,10 @@ class Luxtronik extends IPSModuleStrict
         try {
             return $callback();
         } catch (LuxtronikInstanceUnavailable $error) {
-            IPS_LogMessage('Luxtronik ' . $this->InstanceID, $operation . ' abgebrochen: Instanzschnittstelle nicht verfügbar.');
+            // Pending timer and variable callbacks can outlive the PHP interface during reload.
+            if ($operation !== null) {
+                IPS_LogMessage('Luxtronik ' . $this->InstanceID, $operation . ' abgebrochen: Instanzschnittstelle nicht verfügbar.');
+            }
             return $fallback;
         } finally {
             restore_error_handler();

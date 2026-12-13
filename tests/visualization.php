@@ -1013,7 +1013,8 @@ $tests['both unavailable interface messages abort timer form graphic and configu
             $GLOBALS['testGlobalLogs']=[];$before=$module->interfaceReads;
             $result=$method==='MessageSink'?$module->MessageSink(1,12345,VM_UPDATE,[]):$module->$method();
             check($module->interfaceReads===$before+1,'Interface warning did not abort immediately: '.$method);
-            check(count($GLOBALS['testGlobalLogs'])===1 && $module->errors===[],'Warning cascade or unexpected error log: '.$method);
+            $expectedLogs = in_array($method, ['Update','MessageSink'], true) ? 0 : 1;
+            check(count($GLOBALS['testGlobalLogs'])===$expectedLogs && $module->errors===[],'Unexpected interface log: '.$method);
             check($module->writes===0 && $module->updates===[],'Unavailable interface writes or publishes data: '.$method);
             if($method==='GetConfigurationForm') check(isset(json_decode($result,true,512,JSON_THROW_ON_ERROR)['elements']),'Fallback form is not valid JSON');
             if($method==='GetVisualizationTile') check(str_contains($result,'derzeit nicht verfügbar'),'Missing unavailable graphic hint');
@@ -1034,7 +1035,7 @@ $tests['obsolete timer callbacks stop at the first unavailable interface and res
     $module=new Luxtronik();$GLOBALS['testGlobalLogs']=[];
     $module->interfaceWarning='InstanceInterface is not available';$before=$module->interfaceReads;
     $module->Update();
-    check($module->interfaceReads===$before+1 && count($GLOBALS['testGlobalLogs'])===1,'Obsolete timer continues or warning not logged once');
+    check($module->interfaceReads===$before+1 && $GLOBALS['testGlobalLogs']===[],'Obsolete timer continued or logged during reload');
     check($module->writes===0,'Unavailable timer writes data');
     $module->interfaceWarning='An unrelated warning';
     try {$module->Update();throw new LogicException('Unrelated warning swallowed');}
@@ -1062,7 +1063,7 @@ $tests['obsolete variable callbacks stop before buffer reads or during refresh a
             $GLOBALS['testGlobalLogs']=[];$before=$module->interfaceReads;
             $module->MessageSink(1,12345,$message,[]);
             check($module->interfaceReads===$before+1,'Obsolete notification continued after interface loss');
-            check(count($GLOBALS['testGlobalLogs'])===1 && $module->errors===[],'Interface loss logged repeatedly or caught as a visualization error');
+            check($GLOBALS['testGlobalLogs']===[] && $module->errors===[],'Obsolete notification logged during reload');
             check($module->updates===[] && $module->writes===0,'Unavailable notification published or wrote values');
             try {trigger_error('Message handler restored',E_USER_WARNING);throw new LogicException('Previous handler not restored');}
             catch (ErrorException $expected) {check($expected->getMessage()==='Message handler restored','Wrong restored handler');}

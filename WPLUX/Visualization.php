@@ -4661,7 +4661,7 @@ SYMC0N_HEATPUMP_JAVASCRIPT;
             if ($own || (is_array($ids) && in_array($SenderID, $ids, true) && in_array($Message, [VM_UPDATE, VM_DELETE, VM_CHANGEPROFILEACTION], true))) {
                 $this->RefreshVisualization($own || $Message === VM_DELETE);
             }
-        }, 'Variablenmeldung');
+        });
     }
 
     private function RefreshVisualization(bool $rebuild = false): void
