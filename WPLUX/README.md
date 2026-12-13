@@ -331,6 +331,7 @@ Die interaktive Anlagengrafik zeigt die Wärmepumpe mit ihren aktuellen Messwert
 
 Weitere Neuerungen
 
+- Aktive Reglerstörungen erscheinen einmalig im Symcon-Protokoll, mit Fehlercode und Beschreibung, soweit verfügbar. Das Modul meldet auch die Entwarnung.
 - Umstellung von Variablenprofilen auf die neue Symcon-Variablendarstellung. Einheiten, Nachkommastellen und Schrittweiten stehen direkt an der Variable. Beim ersten „Übernehmen“ wird die neue Standarddarstellung auf die bestehenden Variablen angewendet.
 - WebSocket und direktes Modbus TCP/SHI ergänzen Java um zusätzliche Istwerte. In der gemeinsamen Istwertliste lässt sich die Lesequelle einzeln oder gesammelt wählen. Die Liste zeigt die tatsächlich verwendete Quelle und den Datenstatus.
 - Das vereinfachte Formular bündelt Verbindung und Lesen direkt unter „Modul aktiv“. Die Firmware- und Schnittstellenerkennung blendet verfügbare Optionen ein. Alle Lesequellen nutzen denselben Aktualisierungstakt.

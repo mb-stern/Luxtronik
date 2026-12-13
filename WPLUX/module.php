@@ -77,6 +77,7 @@ class Luxtronik extends IPSModuleStrict
         $this->RegisterAttributeFloat("start_kwh_in", 0);
         $this->RegisterAttributeString('JAZMeters', '');
         $this->RegisterAttributeInteger('JAZSince', 0);
+        $this->RegisterAttributeString('LoggedControllerFault', '');
 
         // Timer für Aktualisierung registrieren
         $this->RegisterTimer('UpdateTimer', 0, 'WPLUX_Update(' . $this->InstanceID . ');');  

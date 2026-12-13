@@ -2,6 +2,7 @@
 
 // Minimal Symcon model for regression tests; never loaded by the module itself.
 const KL_ERROR = 1;
+const KL_MESSAGE = 10201;
 const VARIABLETYPE_BOOLEAN = 0;
 const VARIABLETYPE_INTEGER = 1;
 const VARIABLETYPE_FLOAT = 2;
@@ -200,7 +201,13 @@ class IPSModuleStrict
     protected function UnregisterMessage(int $sender, int $message): bool { unset($this->messages[$sender][$message]); return true; }
     protected function UpdateVisualizationValue(mixed $data): bool { $this->updates[] = json_decode($data, true, 512, JSON_THROW_ON_ERROR); return true; }
     protected function SendDebug(string $name, mixed $value, int $format): void { $this->debugMessages[] = [$name,$value,$format]; }
-    protected function LogMessage(string $message, int $severity): void { $this->errors[] = $message; }
+    public array $logEntries = [];
+    protected function LogMessage(string $message, int $severity): bool
+    {
+        $this->logEntries[] = [$severity, $message];
+        if ($severity === KL_ERROR) $this->errors[] = $message;
+        return true;
+    }
     public function GetIDForIdent(string $ident): int|false { return IPS_GetObjectIDByIdent($ident, $this->InstanceID); }
     protected function GetValue(string $ident): mixed { return GetValue($this->GetIDForIdent($ident)); }
 

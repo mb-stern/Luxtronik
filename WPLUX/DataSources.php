@@ -125,12 +125,55 @@ trait LuxtronikDataSources
         $this->UpdateWebEEV($cycleStarted);
         $this->ProbeUncertainSHIFirmware();
         $this->UpdateModbusSupplement(false,$cycleStarted);
+        $this->LogControllerFaultChange();
         $this->PublishMeasurements();
         $this->RefreshDerivedMeasurements();
         foreach($needed as $id=>$_) {
             $reading=$this->MeasurementReading($id);
             if($reading!==null) $this->SendDebug('Datenquelle',$reading['ident'].': '.$reading['source'].' = '.$reading['formatted'],0);
         }
+    }
+
+    private function LogControllerFaultChange(): void
+    {
+        // Only evaluate the completed poll, never an intermediate cache or tile refresh.
+        $lock = 'WPLUX.Fault.' . $this->InstanceID;
+        if (!IPS_SemaphoreEnter($lock, 100)) return;
+        try {
+            $fault = $this->GetCurrentFaultData();
+            if ($fault['active'] === null) return;
+
+            $address = $this->ReadPropertyString('IPAddress');
+            $saved = json_decode($this->ReadAttributeString('LoggedControllerFault'), true);
+            $previous = ($saved['address'] ?? null) === $address ? $saved['code'] : 0;
+            // 0 = clear, -1 = active without a code. A missing code never clears a known one.
+            $code = $fault['active'] ? ($fault['code'] ?? -1) : 0;
+            if ($code === $previous || ($code === -1 && $previous !== 0)) return;
+
+            if ($code === 0) {
+                $message = $previous > 0 ? "Störung $previous behoben" : 'Störung behoben';
+                if (!$this->LogMessage($message, KL_MESSAGE)) return;
+            } elseif ($previous !== -1) {
+                // If the code arrives late, only remember it for the all-clear.
+                if (!$this->LogMessage($this->ControllerFaultMessage($code), KL_ERROR)) return;
+            }
+            $this->WriteAttributeString('LoggedControllerFault', $code === 0 ? '' :
+                json_encode(['address'=>$address, 'code'=>$code], JSON_THROW_ON_ERROR));
+        } finally {
+            IPS_SemaphoreLeave($lock);
+        }
+    }
+
+    private function ControllerFaultMessage(int $code): string
+    {
+        if ($code < 0) return 'Störung aktiv (Fehlercode nicht verfügbar)';
+        $message = "Störung $code";
+        foreach ($this->GetFaultHistoryData()['entries'] as $entry) {
+            if ($entry['code'] !== $code) continue;
+            $description = trim(preg_replace('/[[:cntrl:]]+|\s*\(\d+\)\s*$/u', ' ', $entry['text']) ?? '');
+            if ($description !== '' && $description !== "Fehlercode $code") return $message . ' – ' . $description;
+        }
+        return $message;
     }
 
     private function PublishMeasurements(): void
