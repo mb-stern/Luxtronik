@@ -319,7 +319,7 @@ Instanzkonfiguration wiederherstellen. Eine fehlende Zeile gilt nicht als Abwahl
 
 ### 8. Versionen
 
-Version 5.0 (in Vorbereitung)
+Version 5.0 (in Vorbereitung, Stand 16.12.2026)
 
 Neue Symcon-Kachel mit Wärmepumpengrafik
 
@@ -332,6 +332,7 @@ Die interaktive Anlagengrafik zeigt die Wärmepumpe mit ihren aktuellen Messwert
 Weitere Neuerungen
 
 - Aktive Reglerstörungen erscheinen einmalig im Symcon-Protokoll, mit Fehlercode und Beschreibung, soweit verfügbar. Das Modul meldet auch die Entwarnung.
+- Beim Modulupdate entfallen die Abbruchmeldungen für laufende Abfragen und Variablenmeldungen, wenn die Instanzschnittstelle kurzzeitig fehlt.
 - Umstellung von Variablenprofilen auf die neue Symcon-Variablendarstellung. Einheiten, Nachkommastellen und Schrittweiten stehen direkt an der Variable. Beim ersten „Übernehmen“ wird die neue Standarddarstellung auf die bestehenden Variablen angewendet.
 - WebSocket und direktes Modbus TCP/SHI ergänzen Java um zusätzliche Istwerte. In der gemeinsamen Istwertliste lässt sich die Lesequelle einzeln oder gesammelt wählen. Die Liste zeigt die tatsächlich verwendete Quelle und den Datenstatus.
 - Das vereinfachte Formular bündelt Verbindung und Lesen direkt unter „Modul aktiv“. Die Firmware- und Schnittstellenerkennung blendet verfügbare Optionen ein. Alle Lesequellen nutzen denselben Aktualisierungstakt.
