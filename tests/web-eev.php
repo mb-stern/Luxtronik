@@ -218,7 +218,7 @@ $tests['live graphics use internal WebSocket percentages with no selected measur
         $module->properties['IDListe']='[{"id":400001,"enabled":true}]';
         invoke($module,'PublishWebEEV');
         check(GetValue($module->GetIDForIdent('EEV_Heizen'))===42.9 && $module->GetIDForIdent('EEV_Kuehlen')===false,'Object selection ignored');
-        $module->properties['IDListe']='[]';
+        $module->properties['IDListe']='[{"id":400001,"enabled":false}]';
         invoke($module,'SyncWebVariableSelection');
         check($module->GetIDForIdent('EEV_Heizen')===false && invoke($module,'GetWebEEVPoint','EEV_Heizen')['value']===42.9,'Deselection did not remove its object independently of internal measurements');
         invoke($module,'StoreVisualizationPoints',[80=>0]);
@@ -228,7 +228,10 @@ $tests['live graphics use internal WebSocket percentages with no selected measur
             'data'=>invoke($module,'BuildVisualizationData'),'controls'=>invoke($module,'BuildControlData')];
         $module->properties['WebSocketPassword']='another-password';
         check(invoke($module,'GetWebEEVPoint','EEV_Heizen')===null,'Credentials reused stale values');
-        check(invoke($module,'BuildCardConfig')['luxtronikWebSocketPassword']==='another-password','LUX display does not use its configured login password');
+        invoke($module, 'RefreshVisualization');
+        check(!array_key_exists('luxtronikWebSocketPassword', invoke($module, 'BuildCardConfig')), 'Login property exposed');
+        check(!str_contains($module->GetVisualizationTile(), 'another-password')
+            && !str_contains(json_encode($module->updates), 'another-password'), 'Configured password leaked into tile or update');
         check(!str_contains($module->GetWebSocketData(),'another-password'),'Read diagnostic exposed the configured password');
     });
 };
@@ -441,7 +444,11 @@ $tests['fourteen additional fields have stable selectable IDs correct types and 
         check(GetValue($module->GetIDForIdent('Abtaubedarf'))===29.8 && GetValue($module->GetIDForIdent('GLT_Art'))==='Aus','Percentage or text state incorrect');
         check(GetValue($module->GetIDForIdent('Waermemengenzaehler_Seit_Datum'))===54307.8
             && GetValue($module->GetIDForIdent('Waermemengenzaehler_Seit_Reset'))===54307.8,'Distinct counters collapsed or rescaled');
-        $module->properties['IDListe']='[{"id":400001,"enabled":true}]';invoke($module,'SyncWebVariableSelection');
+        $module->properties['IDListe']='[{"id":400001,"enabled":true}]';
+        invoke($module,'SyncWebVariableSelection');
+        check($module->GetIDForIdent('Softwarestand')!==false,'Omitted row deleted an existing object');
+        $module->properties['IDListe']='[{"id":400001,"enabled":true},{"id":400009,"enabled":false}]';
+        invoke($module,'SyncWebVariableSelection');
         check($module->GetIDForIdent('Softwarestand')===false && $module->GetIDForIdent('EEV_Heizen')===$oldID,'Deselection touched the retained object');
     },['xml'=>file_get_contents(__DIR__.'/fixtures/web-outputs.xml'),'extra'=>$extra,
         'expectPages'=>array_merge(['Ausgänge'],array_column($extra,'name'))]);

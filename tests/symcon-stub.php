@@ -2,6 +2,7 @@
 
 // Minimal Symcon model for regression tests; never loaded by the module itself.
 const KL_ERROR = 1;
+const KL_MESSAGE = 10201;
 const VARIABLETYPE_BOOLEAN = 0;
 const VARIABLETYPE_INTEGER = 1;
 const VARIABLETYPE_FLOAT = 2;
@@ -173,6 +174,8 @@ class IPSModuleStrict
     protected function RegisterPropertyInteger(string $name, int $value): void { $this->properties[$name] ??= $value; }
     protected function RegisterPropertyBoolean(string $name, bool $value): void { $this->properties[$name] ??= $value; }
     protected function RegisterAttributeFloat(string $name, float $value): void { $this->attributes[$name] = $value; }
+    protected function RegisterAttributeInteger(string $name, int $value): void { $this->attributes[$name] = $value; }
+    protected function RegisterAttributeString(string $name, string $value): void { $this->attributes[$name] = $value; }
     protected function ReadPropertyString(string $name): string {
         ++$this->interfaceReads;
         if ($this->interfaceWarning !== null) trigger_error($this->interfaceWarning,E_USER_WARNING);
@@ -181,7 +184,11 @@ class IPSModuleStrict
     protected function ReadPropertyInteger(string $name): int { return $this->properties[$name]; }
     protected function ReadPropertyBoolean(string $name): bool { return $this->properties[$name]; }
     protected function ReadAttributeFloat(string $name): float { return $this->attributes[$name]; }
+    protected function ReadAttributeInteger(string $name): int { return $this->attributes[$name]; }
+    protected function ReadAttributeString(string $name): string { return $this->attributes[$name]; }
     protected function WriteAttributeFloat(string $name, float $value): void { $this->attributes[$name] = $value; }
+    protected function WriteAttributeInteger(string $name, int $value): void { $this->attributes[$name] = $value; }
+    protected function WriteAttributeString(string $name, string $value): void { $this->attributes[$name] = $value; }
     protected function RegisterTimer(string $name, int $interval, string $script): void {$this->timers[$name]=$interval;}
     protected function SetTimerInterval(string $name, int $interval): void { $this->timers[$name] = $interval; }
     protected function SetStatus(int $status): void { $this->status = $status; }
@@ -194,7 +201,13 @@ class IPSModuleStrict
     protected function UnregisterMessage(int $sender, int $message): bool { unset($this->messages[$sender][$message]); return true; }
     protected function UpdateVisualizationValue(mixed $data): bool { $this->updates[] = json_decode($data, true, 512, JSON_THROW_ON_ERROR); return true; }
     protected function SendDebug(string $name, mixed $value, int $format): void { $this->debugMessages[] = [$name,$value,$format]; }
-    protected function LogMessage(string $message, int $severity): void { $this->errors[] = $message; }
+    public array $logEntries = [];
+    protected function LogMessage(string $message, int $severity): bool
+    {
+        $this->logEntries[] = [$severity, $message];
+        if ($severity === KL_ERROR) $this->errors[] = $message;
+        return true;
+    }
     public function GetIDForIdent(string $ident): int|false { return IPS_GetObjectIDByIdent($ident, $this->InstanceID); }
     protected function GetValue(string $ident): mixed { return GetValue($this->GetIDForIdent($ident)); }
 

@@ -29,7 +29,7 @@ beispielsweise eine zeitweise Anhebung bei PV-Überschuss.
 - Gemeinsame Istwertliste mit Quellenwahl je Messwert und Sammelauswahl für passende Werte.
 - WebSocket-Ergänzungen aus den Informationsseiten des Webinterfaces, einschließlich Energiemonitor und Fehlerhistorie.
 - Direkte Modbus-TCP-Anbindung mit den 129 dokumentierten SHI-Punkten, darunter 41 Holding-Funktionen für externe Vorgaben.
-- COP aus Wärme- und elektrischer Leistung; externe Leistungsmessung hat Vorrang, andernfalls wird die interne Leistungsaufnahme verwendet. JAZ mit externen Energiezählern und Rücksetzfunktion.
+- COP aus Wärme- und elektrischer Leistung; externe Leistungsmessung hat Vorrang, andernfalls wird die interne Leistungsaufnahme verwendet. Arbeitszahl mit internem oder externem Stromzähler und Rücksetzfunktion.
 - HTML-SDK-Grafik für Luft/Wasser- und Sole/Wasser-Wärmepumpen mit optionalem zweiten Heizkreis, Rücklaufpuffer, Warmwasserspeicher, Solarthermie und Zirkulation.
 
 ### 2. Voraussetzungen
@@ -67,7 +67,7 @@ direkt im Formular:
 | IP-Adresse | Netzwerkadresse der Wärmepumpe |
 | Java-Port | 8889 bzw. 8888 |
 | Aktualisierungsintervall | Gemeinsamer Abfragetakt für die benötigten Datenquellen |
-| Webinterface-Passwort | Zugang für WebSocket und Reglerdisplay |
+| Webinterface-Passwort | Zugang für serverseitige WebSocket-Abfragen und Diagnose |
 | Modbus-Port / Geräteadresse | Direkte SHI-Verbindung zum Regler, normalerweise 502 / 1 |
 | Modbus-Antwortwartezeit | Wartezeit auf eine Antwort in Millisekunden; kein zusätzliches Abfrageintervall |
 
@@ -253,8 +253,11 @@ Heizkreisen werden die Mischkreis-Vorlauftemperaturen 1 und 2 verwendet, ohne
 Mischersymbole zu zeichnen. Der optionale Puffer ist ein Reihenpuffer im Rücklauf.
 
 Regler / Display öffnet das bedienbare Reglerdisplay über WebSocket. Alte
-XML- und neue JSON-Antworten werden unterstützt. Das Passwort kommt aus der
-Instanzkonfiguration; das Original-Webinterface lässt sich ebenfalls öffnen.
+XML- und neue JSON-Antworten werden unterstützt. Das in Symcon gespeicherte Passwort
+bleibt auf dem Server. Beim Öffnen des Displays das Webinterface-Passwort für den
+angezeigten Host eingeben und mit ↻ bestätigen. Die direkte Verbindung auf Port 8214
+ist unverschlüsselt. Nur im vertrauten Netz verwenden. Das Original-Webinterface
+lässt sich ebenfalls öffnen.
 
 Die Grafik übernimmt die im Modul berechneten COP-/JAZ-Variablen und nutzt die
 volle Kachelfläche. Ab Symcon 9.1 kann die Titelzeile in den visuellen Einstellungen
@@ -281,12 +284,42 @@ RequestAction($offsetID, 1.0);
 `SetValue()` ändert nur den lokalen Variablenwert und sendet keinen Reglerbefehl.
 Für zusätzliche SHI-Skriptnutzung stehen `WPLUX_GetSHIData($InstanzID)` und
 `WPLUX_SetSHIValue($InstanzID, $Ident, $Wert)` zur Verfügung; Freigaben und
-Wertebereiche werden auch dabei geprüft. Die optionale Freigabe direkter
-SHI-API-Zugriffe ohne Variablenauswahl steht unter Diagnose.
+Wertebereiche werden auch dabei geprüft. Standardmässig muss das jeweilige SHI-Ziel
+ausgewählt sein. Erforderliche Modi werden weiterhin automatisch gesetzt und
+zurückgelesen. Die Freigabe direkter SHI-API-Zugriffe ohne Variablenauswahl
+steht unter Diagnose.
+
+Beim Übernehmen und im normalen Zyklus teilen sich Zeitprogramme und Java-Steuerungen
+eine Parameterabfrage. Die Zeitprogramme umfassen 223–282 und 406–505. Der wirksame
+Warmwasser-Sollwert stammt weiterhin aus der Istwertabfrage.
+
+Für die Arbeitszahl hat der gewählte externe Stromzähler Vorrang. Bei leerem Feld
+wird die elektrische Gesamtenergie (ID 110310, kWh) über WebSocket unter
+„Leistungsaufnahme → Gesamt“ abgefragt. Ein bereits über Modbus gelesener Wert
+derselben ID kann ebenfalls verwendet werden. Eine SHI-Schreibfreigabe ist dafür
+nicht erforderlich. Vor dem Umstellen prüfen, ob der Regler den Zähler liefert.
+Die Shelly- oder andere externe Variable kann im Objektbaum erhalten bleiben.
+
+Als Wärmemenge dient der ausgewählte externe Wärmezähler oder bei leerem Feld die
+Summe von Heizung und Warmwasser (151 + 152). Enthält der Stromverbrauch weitere
+Betriebsarten wie Kühlung, kann dies die Arbeitszahl verringern.
+Fehlt ein gewählter Zähler, bleiben Objekt und letzter Wert erhalten.
+
+Bei einem Wechsel der Zähler oder nach „JAZ-Berechnung zurücksetzen“ beginnt mit
+dem ersten gültigen Wertepaar ein neuer Zeitraum. Der Faktor startet bei 0 und
+wird aus dem Zuwachs der Wärme geteilt durch den Zuwachs des Stromverbrauchs
+berechnet. Es werden keine Archivdaten verschiedener Zähler vermischt. Der
+Zeitraum ist im Formular ersichtlich, sofern sein Beginn bekannt ist. Vor einem
+vollen Jahr ist das Ergebnis eine vorläufige Arbeitszahl. Auch danach umfasst es
+den gesamten Zeitraum seit dem Abgleich. Es gibt keine rollierende Jahresauswertung.
+
+Bei einer fehlerhaften Istwert- oder SHI-Auswahlliste meldet die Instanz
+Status 205 und pausiert die Abfragen. Die betroffene Liste aus der gesicherten
+Instanzkonfiguration wiederherstellen. Eine fehlende Zeile gilt nicht als Abwahl.
 
 ### 8. Versionen
 
-Version 5.0 (Beta)
+Version 5.0 (Beta, Stand 16.12.2026)
 
 Neue Symcon-Kachel mit Wärmepumpengrafik
 
@@ -298,12 +331,18 @@ Die interaktive Anlagengrafik zeigt die Wärmepumpe mit ihren aktuellen Messwert
 
 Weitere Neuerungen
 
+- Aktive Reglerstörungen erscheinen einmalig im Symcon-Protokoll, mit Fehlercode und Beschreibung, soweit verfügbar. Das Modul meldet auch die Entwarnung.
+- Beim Modulupdate entfallen die Abbruchmeldungen für laufende Abfragen und Variablenmeldungen, wenn die Instanzschnittstelle kurzzeitig fehlt.
 - Umstellung von Variablenprofilen auf die neue Symcon-Variablendarstellung. Einheiten, Nachkommastellen und Schrittweiten stehen direkt an der Variable. Beim ersten „Übernehmen“ wird die neue Standarddarstellung auf die bestehenden Variablen angewendet.
 - WebSocket und direktes Modbus TCP/SHI ergänzen Java um zusätzliche Istwerte. In der gemeinsamen Istwertliste lässt sich die Lesequelle einzeln oder gesammelt wählen. Die Liste zeigt die tatsächlich verwendete Quelle und den Datenstatus.
 - Das vereinfachte Formular bündelt Verbindung und Lesen direkt unter „Modul aktiv“. Die Firmware- und Schnittstellenerkennung blendet verfügbare Optionen ein. Alle Lesequellen nutzen denselben Aktualisierungstakt.
 - WebSocket liest über XML und JSON auch Werte aus dem Energiemonitor, EEV-Werte und die Fehlerhistorie. Diagnoseberichte für WebSocket und Modbus lassen sich herunterladen.
 - SHI bietet eigene Steuervariablen für die externe Regelung. Beim Senden setzt das Modul den benötigten Modus, prüft Freigaben und Grenzen und liest den Wert zur Bestätigung zurück. Temperaturen, Offsets und Leistungsgrenzen lassen sich in 0,1er-Schritten einstellen.
 - Bei fehlender externer Leistungsquelle berechnet das Modul den COP automatisch mit der internen elektrischen Leistungsaufnahme (Java-ID 268).
+- JAZ mit internem Stromzähler (ID 110310) auch über WebSocket ohne SHI. Externe Zähler haben Vorrang. Bei Zählerwechsel beginnt ein neuer Messzeitraum.
+- Das Reglerdisplay fragt das Passwort beim Öffnen ab. Die Kachel enthält kein gespeichertes Passwort mehr.
+- SHI-Schreibfreigaben gelten standardmässig pro ausgewähltem Ziel. Java-Zeitprogramme nutzen eine gemeinsame Abfrage und prüfen die Parameternummern.
+- Fehlerhafte Auswahllisten lassen bestehende Variablen unverändert. Bei fehlendem Stromzähler bleibt der letzte JAZ-Wert erhalten.
 
 Version 4.7 (19.10.2026)
 - Socket-Abfragen und Prüfung der Steuerwerte verbessert.

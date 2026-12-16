@@ -391,9 +391,10 @@ beide Werte über die vorhandene optionale Java-Ergänzung kommen. Es werden kei
 zusätzlichen Messwertobjekte und kein eigener Abtau-Countdown erzeugt.
 
 Das LUX-Fenster übernimmt Hintergrund, Text und Buttons aus dem Symcon-Design,
-unabhängig von der Hell-/Dunkel-Voreinstellung des Browsers. Es verwendet das
-Webinterface-Passwort der Instanzkonfiguration (Standard 999999); ein zweites
-Passwortfeld entfällt. Oben stehen nur die drei Symbole für **Originalinterface öffnen** (↗),
+unabhängig von der Hell-/Dunkel-Voreinstellung des Browsers. Für die direkte
+Displayverbindung das Webinterface-Passwort beim Öffnen eingeben und mit ↻ bestätigen.
+Das in Symcon gespeicherte Passwort wird nicht an die Kachel übertragen.
+Nach der Anmeldung stehen oben die drei Symbole für **Originalinterface öffnen** (↗),
 **Erneut verbinden** (↻) und **Schließen** (×) in einer Zeile. Überschrift und
 Verbindungsstatus entfallen bei vorhandenem Displaybild; Hinweise erscheinen,
 wenn noch kein Bild empfangen wurde oder die Verbindung scheitert. Das Display

@@ -24,6 +24,14 @@ chromium = shutil.which("chromium") or shutil.which("chromium-browser")
 if not chromium:
     raise RuntimeError("Chromium is required for this optional browser check")
 
+def login_display(page):
+    password = page.locator('#wp-luxtronik-password')
+    assert password.is_visible() and password.input_value() == ''
+    password.fill('123456')
+    page.get_by_role('button', name='Erneut verbinden', exact=True).click()
+    assert password.input_value() == ''
+
+
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -306,7 +314,7 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
                 web_url=f'http://127.0.0.1:{server.server_port}/luxtronik-test.html'
                 web_payload['config']['luxtronikWebInterfaceURL']=web_url
                 web_payload['config']['luxtronikWebInterfacePaths']=None
-                web_payload['config']['luxtronikWebSocketPassword']='123456'
+                assert 'luxtronikWebSocketPassword' not in web_payload['config']
                 page.evaluate('(p)=>window.handleMessage({type:"update",config:p.config})',web_payload)
                 assert page.locator('#gSettings').is_visible()
                 assert page.locator('#gSettings text').all_text_contents()==['Regler','Display']
@@ -318,6 +326,7 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
                 assert lux_layout['width']<=190 and lux_layout['x']==[18,18] and lux_layout['y']==[45,78],lux_layout
                 assert not luxtronik.connections
                 page.locator('#gSettings').dispatch_event('click')
+                login_display(page)
                 assert page.locator('#wp-luxtronik-dialog').is_visible()
                 page.wait_for_function('!document.querySelector("#wp-luxtronik-controls").disabled')
                 assert page.evaluate('document.activeElement.id')=='wp-luxtronik-display'
@@ -362,6 +371,7 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
                 for key in ['Enter','Space']:
                     page.locator('#gSettings').focus()
                     page.keyboard.press(key)
+                    login_display(page)
                     assert page.locator('#wp-luxtronik-dialog').is_visible()
                     page.wait_for_function('!document.querySelector("#wp-luxtronik-controls").disabled')
                     page.keyboard.press('Escape')
@@ -371,6 +381,7 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
                 assert [command for command in luxtronik.commands if command.startswith('GET;')]==[
                     'GET;remote-1','GET;remote-2','GET;remote-3']
                 page.locator('#gSettings').dispatch_event('click')
+                login_display(page)
                 page.wait_for_function('!document.querySelector("#wp-luxtronik-controls").disabled')
                 # Closing during a held Enter must release it before disconnecting.
                 page.locator('#wp-luxtronik-press').hover()
@@ -380,6 +391,7 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
                 page.wait_for_timeout(50)
                 assert [command for command in luxtronik.commands if command.startswith('MOVE;')][-2:]==['MOVE;2','MOVE;6']
                 page.locator('#gSettings').dispatch_event('click')
+                login_display(page)
                 page.wait_for_function('!document.querySelector("#wp-luxtronik-controls").disabled')
                 # Corrupt LCD data disables controls and clears the previous screen.
                 luxtronik.connections[-1]['route'].send('<Values><item id="lcd-5"><value>bad!</value></item></Values>')
@@ -387,13 +399,12 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
                 assert 'nicht gelesen' in page.locator('#wp-luxtronik-help').text_content()
                 assert page.locator('#wp-luxtronik-display').evaluate('e=>e.getContext("2d").getImageData(0,0,1,1).data[3]')==0
                 # A reconnect uses the current input, while protocol separators are rejected.
-                assert page.locator('#wp-luxtronik-password').count()==0
-                web_payload['config']['luxtronikWebSocketPassword']='bad;password'
+                page.locator('#wp-luxtronik-password').fill('bad;password')
                 page.evaluate('(p)=>window.handleMessage({type:"update",config:p.config})',web_payload)
                 page.get_by_role('button',name='Erneut verbinden',exact=True).click()
                 page.wait_for_function('document.querySelector("#wp-luxtronik-help").textContent.includes("unzulässige")')
                 assert 'LOGIN;bad;password' not in luxtronik.commands
-                web_payload['config']['luxtronikWebSocketPassword']='123456'
+                page.locator('#wp-luxtronik-password').fill('123456')
                 page.evaluate('(p)=>window.handleMessage({type:"update",config:p.config})',web_payload)
                 page.get_by_role('button',name='Erneut verbinden',exact=True).click()
                 page.wait_for_function('!document.querySelector("#wp-luxtronik-controls").disabled')
@@ -403,6 +414,7 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
                 page.locator('#wp-luxtronik-close').click()
                 # A server disconnect reconnects, resolves the new ID and replays no keys.
                 page.locator('#gSettings').dispatch_event('click')
+                login_display(page)
                 page.wait_for_function('!document.querySelector("#wp-luxtronik-controls").disabled')
                 connections_before=len(luxtronik.connections)
                 commands_before=len(luxtronik.commands)
@@ -737,12 +749,13 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
                     page.wait_for_timeout(250)  # Allow the theme transition to finish.
                     page.evaluate('(p)=>window.handleMessage({type:"update",config:p.config})',web_payload)
                     page.locator('#gSettings').dispatch_event('click')
+                    login_display(page)
                     page.wait_for_function('!document.querySelector("#wp-luxtronik-controls").disabled')
                     palette=page.locator('#wp-luxtronik-dialog').evaluate('e=>({background:getComputedStyle(e).backgroundColor,color:getComputedStyle(e).color})')
                     assert palette==({'background':'rgb(24, 34, 47)','color':'rgb(230, 237, 244)'} if theme=='dark'
                                      else {'background':'rgb(248, 250, 252)','color':'rgb(31, 41, 55)'}),palette
                     assert page.locator('#wp-mode-menu').evaluate('e=>({background:getComputedStyle(e).backgroundColor,color:getComputedStyle(e).color})')==palette
-                    assert page.locator('#wp-luxtronik-password').count()==0
+                    assert page.locator('#wp-luxtronik-password').is_hidden()
                     screenshot_dir=os.environ.get('WP_BROWSER_SCREENSHOT_DIR')
                     if screenshot_dir: page.screenshot(path=str(Path(screenshot_dir)/f'lux-theme-{theme}-{width}.png'))
                     page.locator('#wp-luxtronik-close').click()
@@ -1133,6 +1146,7 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
             readonly.goto(f'http://127.0.0.1:{server.server_port}/configured.html')
             readonly.evaluate('(url)=>window.handleMessage({type:"update",config:{luxtronikWebInterfaceURL:url}})',web_url)
             readonly.locator('#gSettings').dispatch_event('click')
+            login_display(readonly)
             readonly.wait_for_function('!document.querySelector("#wp-luxtronik-controls").disabled')
             readonly.evaluate('window.handleMessage({type:"update",config:{luxtronikWebInterfaceURL:""}})')
             assert not readonly.locator('#wp-luxtronik-dialog').is_visible()
@@ -1228,6 +1242,7 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
             liveness.goto(f'http://127.0.0.1:{server.server_port}/configured.html')
             liveness.evaluate('(url)=>window.handleMessage({type:"update",config:{luxtronikWebInterfaceURL:url}})',web_url)
             liveness.locator('#gSettings').dispatch_event('click')
+            login_display(liveness)
             liveness.wait_for_function('!document.querySelector("#wp-luxtronik-controls").disabled')
             peer.empty_updates=True
             for _ in range(4):
@@ -1280,6 +1295,7 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
                 remote_page.goto(f'http://127.0.0.1:{server.server_port}/configured.html')
                 remote_page.evaluate('window.handleMessage({type:"update",config:{luxtronikWebInterfaceURL:"http://127.0.0.1/",luxtronikWebInterfacePaths:{xml:"/Webserver/index.html",json:"/"}}})')
                 remote_page.locator('#gSettings').dispatch_event('click')
+                login_display(remote_page)
                 if locked:
                     remote_page.wait_for_function('document.querySelector("#wp-luxtronik-help").textContent.includes("nicht zur Bedienung freigegeben")')
                     assert remote_page.locator('#wp-luxtronik-controls').evaluate('e=>e.disabled')
@@ -1304,6 +1320,7 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
                 remote_page.goto(f'http://127.0.0.1:{server.server_port}/configured.html')
                 remote_page.evaluate('window.handleMessage({type:"update",config:{luxtronikWebInterfaceURL:"http://127.0.0.1/Webserver/index.html",luxtronikWebInterfacePaths:{xml:"/Webserver/index.html",json:"/"}}})')
                 remote_page.locator('#gSettings').dispatch_event('click')
+                login_display(remote_page)
                 if locked:
                     remote_page.wait_for_function('document.querySelector("#wp-luxtronik-help").textContent.includes("nicht zur Bedienung freigegeben")')
                     assert not any(c.startswith('GET;') for c in peer.commands)

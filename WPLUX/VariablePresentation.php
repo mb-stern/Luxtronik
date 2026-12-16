@@ -250,10 +250,7 @@ trait LuxtronikVariablePresentation
             default => null
         };
         if ($definition === null) {
-            if (!preg_match('/^set_(\d{3})$/D', $ident, $match)) return false;
-            $id = (int) $match[1];
-            // Heat and hot-water schedules occupy two separate ranges in the Java parameter list.
-            if (!(223 <= $id && $id <= 282) && !(406 <= $id && $id <= 505)) return false;
+            if ($this->ScheduleIndex($ident) === null) return false;
             $definition = ['int', '~UnixTimestampTime', false];
         }
         [$type, $profile, $adjustable] = $definition;
