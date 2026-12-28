@@ -2510,9 +2510,12 @@ window.SymconHeatPump = {
         const displayID = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2,'0')).join('');
         let displayTimer = null;
         let displayRetries = 0;
-        let displayQueuedKey = null;
+        const displayKeys = [];
+        let displayStreamID = null;
+        let displayRefresh = null;
+        let displayWatchdog = null;
         let luxtronikReady = false;
-        let pressedAt = null;
+        let luxtronikPressed = false;
         let luxtronikWebPath = '';
         const getLuxtronikWebURL = () => {
             try {
@@ -2532,7 +2535,11 @@ window.SymconHeatPump = {
         const stopLuxtronik = () => {
             clearTimeout(displayTimer);
             const session = displaySession;
-            displaySession = displayRequest = displayQueuedKey = pressedAt = null;
+            clearInterval(displayRefresh);
+            clearTimeout(displayWatchdog);
+            displayKeys.length = 0;
+            luxtronikPressed = false;
+            displaySession = displayRequest = displayStreamID = null;
             if (session) {
                 try { requestAction('ControllerDisplay', JSON.stringify({id: displayID(), session, action:'close'})); }
                 catch (_) { /* Server expires abandoned sessions. */ }
@@ -2572,31 +2579,41 @@ window.SymconHeatPump = {
             } catch (_) { displayFailure('connection'); }
         };
         const handleDisplay = data => {
-            if (!displayRequest || data.id !== displayRequest.id || !luxtronikDialog.open) return;
-            clearTimeout(displayTimer);
+            if (!luxtronikDialog.open) return;
+            const pending = displayRequest && data.id === displayRequest.id;
+            if (!pending && (!displayStreamID || data.id !== displayStreamID)) return;
             if (data.error) { displayFailure(data.error); return; }
-            displayRequest = null;
-            try {
-                drawLuxtronikDisplay(data.image);
-            } catch (_) { displayFailure('image'); return; }
-            displayRetries = 0;
-            luxtronikWebPath = currentConfig.luxtronikWebInterfacePaths?.[data.format] || '';
-            updateLuxtronikExternalLink();
-            if (displayQueuedKey) {
-                const key = displayQueuedKey;
-                displayQueuedKey = null;
-                sendDisplayKey(key);
-            } else {
-                displayTimer = setTimeout(() => requestDisplay('screen'), 1500);
+            if (pending) {
+                clearTimeout(displayTimer);
+                if (displayRequest.action === 'open') {
+                    displayStreamID = data.id;
+                    displayRefresh = setInterval(() => requestDisplay('screen'), 1000);
+                }
+                displayRequest = null;
             }
+            if (data.id === displayStreamID) {
+                clearTimeout(displayWatchdog);
+                displayWatchdog = setTimeout(() => displayFailure('connection'), 6500);
+                if (!data.heartbeat) {
+                    try { drawLuxtronikDisplay(data.image); }
+                    catch (_) { displayFailure('image'); return; }
+                    displayRetries = 0;
+                    luxtronikWebPath = currentConfig.luxtronikWebInterfacePaths?.[data.format] || '';
+                    updateLuxtronikExternalLink();
+                }
+            }
+            if (!displayRequest && displayKeys.length) requestDisplay(displayKeys.shift());
         };
-        const sendDisplayKey = action => {
-            if (!luxtronikReady || luxtronikControls.disabled) return;
-            luxtronikControls.disabled = true;
-            if (displayRequest) displayQueuedKey = action;
-            else requestDisplay(action);
+        const sendLuxtronikMove = direction => {
+            if (!luxtronikReady) return;
+            const action = {0:'right', 1:'left', 2:'press', 6:'release'}[direction];
+            if (!displayRequest) requestDisplay(action);
+            else if (displayKeys.length < 32 || action === 'release') displayKeys.push(action);
         };
-        const sendLuxtronikMove = direction => sendDisplayKey(direction === 1 ? 'left' : 'right');
+        const releaseLuxtronikButton = () => {
+            if (luxtronikPressed) sendLuxtronikMove(6);
+            luxtronikPressed = false;
+        };
         const connectLuxtronik = () => {
             stopLuxtronik();
             displayRetries = 0;
@@ -2696,8 +2713,7 @@ window.SymconHeatPump = {
                 closeLuxtronikWebInterface();
             });
             window.addEventListener('pagehide', closeLuxtronikWebInterface);
-            const cancelPress = () => { pressedAt = null; };
-            window.addEventListener('blur', cancelPress);
+            window.addEventListener('blur', releaseLuxtronikButton);
             document.addEventListener('visibilitychange', () => {
                 if (!luxtronikDialog.open) return;
                 if (document.hidden) stopLuxtronik();
@@ -2712,13 +2728,10 @@ window.SymconHeatPump = {
                 button.addEventListener('click', () => sendLuxtronikMove(Number(button.dataset.luxtronikTurn)));
             }
             const press = () => {
-                if (pressedAt === null && !luxtronikControls.disabled) pressedAt = performance.now();
-            };
-            const releaseLuxtronikButton = () => {
-                if (pressedAt === null) return;
-                const duration = performance.now() - pressedAt;
-                pressedAt = null;
-                sendDisplayKey(duration >= 800 ? 'hold' : 'enter');
+                if (!luxtronikPressed && luxtronikReady) {
+                    sendLuxtronikMove(2);
+                    luxtronikPressed = true;
+                }
             };
             for (const element of [document.getElementById('wp-luxtronik-press'), luxtronikCanvas]) {
                 element.addEventListener('pointerdown', (event) => {
@@ -2728,9 +2741,8 @@ window.SymconHeatPump = {
                     press();
                     event.preventDefault();
                 });
-                element.addEventListener('pointerup', releaseLuxtronikButton);
-                for (const name of ['pointercancel', 'lostpointercapture', 'blur']) {
-                    element.addEventListener(name, cancelPress);
+                for (const name of ['pointerup', 'pointercancel', 'lostpointercapture', 'blur']) {
+                    element.addEventListener(name, releaseLuxtronikButton);
                 }
                 element.addEventListener('keydown', (event) => {
                     if (['Enter', ' '].includes(event.key)) {
@@ -2745,7 +2757,7 @@ window.SymconHeatPump = {
                     if (['Enter', ' '].includes(event.key)) {
                         event.preventDefault();
                         releaseLuxtronikButton();
-                    }
+                    } else if (element === luxtronikCanvas && event.key.startsWith('Arrow')) sendLuxtronikMove(6);
                 });
             }
             document.getElementById('wp-luxtronik-press').addEventListener('click', (event) => {

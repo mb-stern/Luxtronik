@@ -341,7 +341,7 @@ Weitere Neuerungen
 - SHI bietet eigene Steuervariablen für die externe Regelung. Beim Senden setzt das Modul den benötigten Modus, prüft Freigaben und Grenzen und liest den Wert zur Bestätigung zurück. Temperaturen, Offsets und Leistungsgrenzen lassen sich in 0,1er-Schritten einstellen.
 - Bei fehlender externer Leistungsquelle berechnet das Modul den COP automatisch mit der internen elektrischen Leistungsaufnahme (Java-ID 268).
 - JAZ mit internem Stromzähler (ID 110310) auch über WebSocket ohne SHI. Externe Zähler haben Vorrang. Bei Zählerwechsel beginnt ein neuer Messzeitraum.
-- Symcon übernimmt Anmeldung und Bedienung des Reglerdisplays. Die Kachel funktioniert auch über HTTPS ohne erneute Passworteingabe. Beim Blättern bleibt die Menüposition erhalten.
+- Symcon übernimmt Anmeldung und Bedienung des Reglerdisplays. Die Kachel funktioniert auch über HTTPS ohne erneute Passworteingabe. Pfeiltasten und Bildaktualisierung arbeiten wieder unabhängig.
 - SHI-Schreibfreigaben gelten standardmässig pro ausgewähltem Ziel. Java-Zeitprogramme nutzen eine gemeinsame Abfrage und prüfen die Parameternummern.
 - Fehlerhafte Auswahllisten lassen bestehende Variablen unverändert. Bei fehlendem Stromzähler bleibt der letzte JAZ-Wert erhalten.
 

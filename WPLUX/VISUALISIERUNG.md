@@ -394,8 +394,8 @@ zusätzlichen Messwertobjekte und kein eigener Abtau-Countdown erzeugt.
 Das LUX-Fenster übernimmt Hintergrund, Text und Buttons aus dem Symcon-Design,
 unabhängig von der Hell-/Dunkel-Voreinstellung. Die drei Symbole öffnen das
 Originalinterface (↗), verbinden erneut (↻) oder schliessen das Fenster (×).
-Ein kurzer Druck auf Enter wird beim Loslassen übertragen. Ab 0,8 Sekunden
-sendet Symcon einen langen Druck von einer Sekunde. Überschrift und
+Die Kachel überträgt Drücken und Loslassen von Enter getrennt. Die Pfeile
+bleiben während der sekündlichen Bildabfrage bedienbar. Überschrift und
 Verbindungsstatus entfallen bei vorhandenem Displaybild; Hinweise erscheinen,
 wenn noch kein Bild empfangen wurde oder die Verbindung scheitert. Das Display
 passt sich auch der verfügbaren Höhe an, damit die Bedienpfeile sichtbar bleiben.

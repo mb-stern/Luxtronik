@@ -242,7 +242,8 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
                 for key in ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Enter','Space']:
                     page.locator('#wp-luxtronik-display').press(key)
                     page.wait_for_selector('#wp-luxtronik-controls:not([disabled])')
-                assert page.evaluate("displayActions.filter(a=>!['screen','open','close'].includes(a))")==['left','right','left','right','enter','enter']
+                page.wait_for_function("displayActions.filter(a=>a==='release').length===6")
+                assert page.evaluate("displayActions.filter(a=>!['screen','open','close'].includes(a))")==['left','release','right','release','left','release','right','release','press','release','press','release']
                 bounds=page.locator('#wp-luxtronik-dialog').bounding_box()
                 assert bounds['x']>=0 and bounds['x']+bounds['width']<=width,bounds
                 external=page.locator('#wp-luxtronik-external')

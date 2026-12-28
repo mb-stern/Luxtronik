@@ -146,7 +146,7 @@ final class LuxtronikWebEEVClient
     }
 
     private string $lcdID = '';
-    private string $lcdImage = '';
+    private bool $lcdPressed = false;
 
     public function openDisplay(string $password): array
     {
@@ -184,8 +184,7 @@ final class LuxtronikWebEEVClient
                 $bytes = base64_decode(trim($image->textContent), true);
                 if ($bytes === false || strlen($bytes) !== 1280) continue;
                 $this->lcdID = $parent->getAttribute('id');
-                $this->lcdImage = base64_encode($bytes);
-                return ['image'=>$this->lcdImage, 'format'=>$this->snapshot['format']];
+                return ['image'=>base64_encode($bytes), 'format'=>$this->snapshot['format']];
             }
         }
         return ['error'=>$menus ? 'image' : 'missing'];
@@ -193,42 +192,52 @@ final class LuxtronikWebEEVClient
 
     public function closeDisplay(): void
     {
-        $this->lcdID = $this->lcdImage = '';
+        if ($this->lcdPressed) {
+            try { $this->refreshDisplay('release'); }
+            catch (Throwable) { /* Socket already closed. */ }
+        }
+        $this->lcdID = '';
         $this->disconnect();
     }
 
     public function refreshDisplay(string $action): array
     {
-        if ($this->lcdID === '' || !in_array($action, ['screen','left','right','enter','hold'], true)) {
+        $commands = ['left'=>'MOVE;1','right'=>'MOVE;0','press'=>'MOVE;2','release'=>'MOVE;6','screen'=>'REFRESH'];
+        if ($this->lcdID === '' || !isset($commands[$action])) {
             throw new RuntimeException('Keine gültige Displayaktion.');
         }
         $this->deadline = microtime(true) + $this->timeoutMs / 1000;
-        if ($action === 'left' || $action === 'right') {
-            $this->frame(1, $action === 'left' ? 'MOVE;1' : 'MOVE;0');
-        } elseif ($action === 'enter' || $action === 'hold') {
-            $this->frame(1, 'MOVE;2');
-            try { usleep($action === 'hold' ? 1000000 : 100000); }
-            finally { $this->frame(1, 'MOVE;6'); }
+        $this->frame(1, $commands[$action]);
+        if ($action === 'press' || $action === 'release') $this->lcdPressed = $action === 'press';
+        return ['sent'=>true];
+    }
+
+    // Values can arrive independently of either MOVE or REFRESH.
+    public function pollDisplay(): ?array
+    {
+        if ($this->buffer === '') {
+            $read = [$this->socket];
+            $write = $except = [];
+            $ready = @stream_select($read, $write, $except, 0, 20000);
+            if ($ready === false) throw new RuntimeException('Displayverbindung unterbrochen.');
+            if (!$ready) return null;
         }
-        if ($action !== 'screen') usleep(120000);
-        $this->frame(1, 'REFRESH');
+        $this->deadline = microtime(true) + $this->timeoutMs / 1000;
         $values = $this->document('Values', true);
         foreach ($values->getElementsByTagName('*') as $node) {
             if (strtolower($node->localName) === 'readonly' && trim($node->textContent) !== '') return ['error'=>'locked'];
         }
-        // Values contains only changed entries. Keep the last frame for an empty delta.
         foreach ($values->getElementsByTagName('*') as $item) {
             if (strtolower($item->localName) !== 'item' || $item->getAttribute('id') !== $this->lcdID) continue;
             foreach ($item->getElementsByTagName('*') as $field) {
                 if (!in_array(strtolower($field->localName), ['value','img'], true)) continue;
                 $bytes = base64_decode(trim($field->textContent), true);
                 if ($bytes === false || strlen($bytes) !== 1280) return ['error'=>'image'];
-                $this->lcdImage = base64_encode($bytes);
-                break;
+                return ['image'=>base64_encode($bytes), 'format'=>$this->snapshot['format']];
             }
             break;
         }
-        return ['image'=>$this->lcdImage, 'format'=>$this->snapshot['format']];
+        return ['heartbeat'=>true];
     }
 
     private function child(DOMElement $node,string $name): ?DOMElement
@@ -610,7 +619,7 @@ trait LuxtronikWebEEV
             if (!is_string($request[$key] ?? null) || !preg_match('/^[a-f0-9]{32}$/D', $request[$key])) return;
         }
         $action = $request['action'] ?? null;
-        if (!in_array($action, ['open','screen','left','right','enter','hold','close'], true)) return;
+        if (!in_array($action, ['open','screen','left','right','press','release','close'], true)) return;
         $id = $request['id'];
         $session = $request['session'];
         $lock = 'WPLUX.DisplayRequest.'.$this->InstanceID;
@@ -665,6 +674,7 @@ trait LuxtronikWebEEV
         $request = json_decode($this->GetBuffer('DisplayRequest'), true);
         if (($request['action'] ?? '') !== 'open' || $request['until'] <= microtime(true)) return;
         $session = $request['session'];
+        $streamID = $request['id'];
         $source = $this->WebEEVSourceKey();
         $client = $this->NewWebEEVClient(3500);
         $last = null;
@@ -673,7 +683,13 @@ trait LuxtronikWebEEV
                 $request = json_decode($this->GetBuffer('DisplayRequest'), true);
                 if (($request['session'] ?? '') !== $session || $request['until'] <= microtime(true)) return;
                 if ($request['id'] === $last) {
-                    usleep(50000);
+                    try {
+                        $frame = $client->pollDisplay();
+                    } catch (Throwable) {
+                        $frame = ['error'=>'connection'];
+                    }
+                    if ($frame !== null) $this->DisplayReply($streamID, $frame);
+                    if (isset($frame['error'])) return;
                     continue;
                 }
                 $last = $request['id'];

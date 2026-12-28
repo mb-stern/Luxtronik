@@ -50,6 +50,9 @@ class Peer(socketserver.StreamRequestHandler):
             if command.startswith('MOVE;'):
                 assert opened
                 position += {'MOVE;0':1,'MOVE;1':-1}.get(command,0)
+                if mode == 'push':
+                    send(f'<Values><item id="lcd"><value>{bitmap}</value></item></Values>')
+                    send('<Values/>')
             if command == 'REFRESH':
                 if opened:
                     if self.server.mode=='busy':
@@ -116,7 +119,7 @@ def call(server, action, mode='xml', raw=None):
     result = subprocess.run(['php',str(here/'display-driver.php'),str(server.server_address[1]),mode],
                             input=request, capture_output=True, text=True, timeout=6, check=True).stdout
     assert 'test-only-123' not in result and 'LOGIN;' not in result
-    if mode == 'read':
+    if mode in ('read','push'):
         return json.loads(result)
     if mode == 'tile':
         return result
@@ -172,12 +175,22 @@ if __name__ == '__main__':
             assert server.commands[:2]==['LOGIN;test-only-123','REFRESH']
             assert not any(c.startswith('MOVE;') for c in server.commands)
         print('PASS XML, nested bitmap, menu fallback and captured JSON navigation')
+        assert call(server,'open','push') == [dict(image=bitmap,format='xml'),dict(heartbeat=True)]
+        assert server.commands[-1]=='MOVE;0' and server.commands.count('REFRESH')==1
+        print('PASS pushed LCD and empty delta without extra REFRESH or stale redraw')
         for mode in ['xml','json']:
             server.commands=[]
             server.mode=mode
             dialog=Dialog(server)
-            for key,position in [('open',0),('right',1),('right',2),('screen',2),('right',3),('left',2),('enter',2),('hold',2)]:
+            for key,position in [('open',0),('right',1),('screen',1),('right',2),('screen',2),('screen',2),('right',3),('screen',3),('left',2),('screen',2),('press',2),('release',2),('press',2),('release',2)]:
                 reply=dialog.request(key)
+                if key == 'open':
+                    stream_id = reply['id']
+                elif key != 'screen':
+                    assert reply['sent'] and 'image' not in reply
+                    continue
+                if key == 'screen':
+                    assert reply['streamID'] == stream_id
                 assert base64.b64decode(reply['image'])[1]==position,(mode,key,position)
             dialog.close()
             assert server.commands.count('LOGIN;test-only-123')==1
@@ -214,6 +227,11 @@ def check_browser(browser, html):
             page.expose_function('relay',action)
             page.add_init_script("""window.requestAction=async (name,value)=>{
                 const reply=await window.relay(name,value);
+                if (!reply) return;
+                if (reply.streamID) {
+                    window.handleMessage({type:'controllerDisplay',id:reply.id,sent:true});
+                    reply.id=reply.streamID;
+                }
                 window.handleMessage(reply);
             }""")
             page.route('https://symcon.test/**',lambda r:r.fulfill(content_type='text/html',
@@ -231,26 +249,28 @@ def check_browser(browser, html):
             lcd = page.locator('#wp-luxtronik-display')
             assert lcd.evaluate('e=>Array.from(e.getContext("2d").getImageData(0,0,1,1).data)')==[255,255,255,255]
             assert lcd.evaluate('e=>e.getContext("2d").getImageData(159,63,1,1).data[0]')==255
-            for position in [1,2,3,2]:
-                if position == 3:
-                    lcd.press('ArrowRight')
-                else:
-                    direction = 1 if calls.count('right')==3 else 0
-                    page.locator(f'[data-luxtronik-turn="{direction}"]').click()
-                page.wait_for_selector(ready)
-                actual=lcd.evaluate('''e=>Array.from({length:8},(_,i)=>e.getContext("2d").getImageData(1,i,1,1).data[0])
-                    .reduce((n,p,i)=>n+(p?1<<i:0),0)''')
-                assert actual == position,(actual,position)
+            cursor = '''position=>{
+                const ctx=document.querySelector('#wp-luxtronik-display').getContext('2d');
+                return Array.from({length:8},(_,i)=>ctx.getImageData(1,i,1,1).data[0])
+                    .reduce((n,p,i)=>n+(p?1<<i:0),0)===position;
+            }'''
+            page.evaluate('''()=>{const b=document.querySelector('[data-luxtronik-turn="0"]');
+                b.click(); b.click(); b.click();}''')
+            page.wait_for_function(cursor,arg=3)
+            lcd.press('ArrowLeft')
+            page.wait_for_function(cursor,arg=2)
             page.locator('#wp-luxtronik-press').click()
-            page.wait_for_selector(ready)
-            assert [x for x in calls if x not in ('screen','open','close')]==['right','right','right','left','enter'],calls
+            page.wait_for_timeout(1100)
+            assert page.evaluate(cursor,2)
+            expected=['right']*3+['left','release','press','release']
+            assert [x for x in calls if x not in ('screen','open','close')]==expected,calls
             original = mode
             mode='busy'
             lcd.press('ArrowLeft')
             page.wait_for_function('document.querySelector("#wp-luxtronik-help").textContent.includes("Wiederverbindung")')
             mode=original
             page.wait_for_selector(ready)
-            assert [x for x in calls if x not in ('screen','open','close')]==['right','right','right','left','enter','left'],calls
+            assert [x for x in calls if x not in ('screen','open','close')]==expected+['left','release'],calls
             assert calls[-1]=='open'
             mode='locked'
             page.wait_for_function('document.querySelector("#wp-luxtronik-help").textContent.includes("nicht zur Bedienung")')
