@@ -1,6 +1,6 @@
 <?php
 
-/** Bounded, read-only Lux_WS session discovering the current informational pages and fields. */
+/** Bounded Lux_WS sessions for information pages and the controller display. */
 final class LuxtronikWebEEVClient
 {
     private mixed $socket = null;
@@ -13,7 +13,7 @@ final class LuxtronikWebEEVClient
 
     public function snapshot(): array { return $this->snapshot; }
 
-    public function read(string $password, ?array $requestedPages = null): array
+    private function login(string $password): DOMDocument
     {
         $this->snapshot=[];
         if (!class_exists('DOMDocument')) throw new RuntimeException('PHP-XML-Erweiterung DOM fehlt.');
@@ -22,35 +22,40 @@ final class LuxtronikWebEEVClient
             || $this->timeoutMs < 100 || $this->timeoutMs > 5000) throw new InvalidArgumentException('Ungültige EEV-Verbindungseinstellungen.');
         if (strlen($password)>256 || preg_match('/[;\r\n\x00]/',$password)) throw new InvalidArgumentException('Ungültiges Webinterface-Passwort.');
         $this->deadline = microtime(true) + $this->timeoutMs / 1000;
+        $host = str_contains($this->host,':') ? '['.$this->host.']' : $this->host;
+        $this->socket = @stream_socket_client('tcp://'.$host.':'.$this->port,$error,$message,$this->timeoutMs / 1000);
+        if (!is_resource($this->socket)) throw new RuntimeException('WebSocket auf Port '.$this->port.' nicht erreichbar. Webinterface ab Firmware 3.81 und Netzwerkzugriff prüfen.');
+        stream_set_blocking($this->socket,false);
+        $nonce = base64_encode(random_bytes(16));
+        $this->write("GET / HTTP/1.1\r\nHost: {$host}:{$this->port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {$nonce}\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: Lux_WS\r\n\r\n");
+        $header = '';
+        while (!str_ends_with($header,"\r\n\r\n")) {
+            if (strlen($header)>=16384) throw new RuntimeException('EEV-WebSocket-Handshake zu groß.');
+            $header .= $this->bytes(1);
+        }
+        $lines = explode("\r\n",$header);
+        if (!preg_match('/^HTTP\/1\.[01] 101(?: |$)/',array_shift($lines))) throw new RuntimeException('EEV-WebSocket-Handshake abgelehnt.');
+        $fields = [];
+        foreach ($lines as $line) {
+            if (!str_contains($line,':')) continue;
+            [$name,$value] = explode(':',$line,2);
+            $fields[strtolower(trim($name))] = trim($value);
+        }
+        if (($fields['sec-websocket-accept']??'') !== base64_encode(sha1($nonce.'258EAFA5-E914-47DA-95CA-C5AB0DC85B11',true))
+            || strtolower($fields['upgrade']??'') !== 'websocket'
+            || !in_array('upgrade',array_map('trim',explode(',',strtolower($fields['connection']??''))),true)
+            || (isset($fields['sec-websocket-protocol']) && $fields['sec-websocket-protocol']!=='Lux_WS')) {
+            throw new RuntimeException('Ungültige EEV-WebSocket-Handshake-Antwort.');
+        }
+        $this->frame(1,'LOGIN;'.($password!==''?$password:'0'));
+        $this->frame(1,'REFRESH');
+        return $this->document('Navigation');
+    }
+
+    public function read(string $password, ?array $requestedPages = null): array
+    {
         try {
-            $host = str_contains($this->host,':') ? '['.$this->host.']' : $this->host;
-            $this->socket = @stream_socket_client('tcp://'.$host.':'.$this->port,$error,$message,$this->timeoutMs / 1000);
-            if (!is_resource($this->socket)) throw new RuntimeException('WebSocket auf Port '.$this->port.' nicht erreichbar. Webinterface ab Firmware 3.81 und Netzwerkzugriff prüfen.');
-            stream_set_blocking($this->socket,false);
-            $nonce = base64_encode(random_bytes(16));
-            $this->write("GET / HTTP/1.1\r\nHost: {$host}:{$this->port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {$nonce}\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Protocol: Lux_WS\r\n\r\n");
-            $header = '';
-            while (!str_ends_with($header,"\r\n\r\n")) {
-                if (strlen($header)>=16384) throw new RuntimeException('EEV-WebSocket-Handshake zu groß.');
-                $header .= $this->bytes(1);
-            }
-            $lines = explode("\r\n",$header);
-            if (!preg_match('/^HTTP\/1\.[01] 101(?: |$)/',array_shift($lines))) throw new RuntimeException('EEV-WebSocket-Handshake abgelehnt.');
-            $fields = [];
-            foreach ($lines as $line) {
-                if (!str_contains($line,':')) continue;
-                [$name,$value] = explode(':',$line,2);
-                $fields[strtolower(trim($name))] = trim($value);
-            }
-            if (($fields['sec-websocket-accept']??'') !== base64_encode(sha1($nonce.'258EAFA5-E914-47DA-95CA-C5AB0DC85B11',true))
-                || strtolower($fields['upgrade']??'') !== 'websocket'
-                || !in_array('upgrade',array_map('trim',explode(',',strtolower($fields['connection']??''))),true)
-                || (isset($fields['sec-websocket-protocol']) && $fields['sec-websocket-protocol']!=='Lux_WS')) {
-                throw new RuntimeException('Ungültige EEV-WebSocket-Handshake-Antwort.');
-            }
-            $this->frame(1,'LOGIN;'.($password!==''?$password:'0'));
-            $this->frame(1,'REFRESH');
-            $navigation = $this->document('Navigation');
+            $navigation = $this->login($password);
             // Only menu descriptors, never raw XML, login data or display contents.
             $navigationItems=[];
             foreach ($navigation->getElementsByTagName('*') as $node) {
@@ -129,10 +134,110 @@ final class LuxtronikWebEEVClient
             }
             return array_filter($result,static fn($row)=>$row!==null);
         } finally {
-            if (is_resource($this->socket)) fclose($this->socket);
-            $this->socket = null;
-            $this->buffer = '';
+            $this->disconnect();
         }
+    }
+
+    private function disconnect(): void
+    {
+        if (is_resource($this->socket)) fclose($this->socket);
+        $this->socket = null;
+        $this->buffer = '';
+    }
+
+    private string $lcdID = '';
+    private bool $lcdPressed = false;
+
+    public function openDisplay(string $password): array
+    {
+        $navigation = $this->login($password);
+        $menus = [];
+        foreach ($navigation->getElementsByTagName('*') as $item) {
+            if (strtolower($item->localName) !== 'item') continue;
+            $id = $item->getAttribute('id');
+            if (!preg_match('/^[^\x00-\x20;]{1,128}$/D', $id)) continue;
+            $name = '';
+            $locked = false;
+            foreach ($item->childNodes as $child) {
+                if (!$child instanceof DOMElement) continue;
+                if (strtolower($child->localName) === 'name') $name = $this->key($child->textContent);
+                if (strtolower($child->localName) === 'readonly' && trim($child->textContent) !== '') $locked = true;
+            }
+            if (!in_array($name, ['fernsteuerung','fernbedienung','remotecontrol','remotedisplay'], true)) continue;
+            if ($locked) return ['error'=>'locked'];
+            if (count($menus) < 8) $menus[$id] = true;
+        }
+        foreach ($menus as $id => $_) {
+            $this->frame(1, 'GET;'.$id);
+            $content = $this->document('Content', true);
+            $root = $content->documentElement;
+            foreach ($content->getElementsByTagName('*') as $node) {
+                if (strtolower($node->localName) === 'readonly' && trim($node->textContent) !== '') return ['error'=>'locked'];
+            }
+            foreach ($content->getElementsByTagName('*') as $image) {
+                if (strtolower($image->localName) !== 'img') continue;
+                $parent = $image->parentNode;
+                while ($parent instanceof DOMElement && $parent !== $root && strtolower($parent->localName) !== 'item') {
+                    $parent = $parent->parentNode;
+                }
+                if (!$parent instanceof DOMElement || !preg_match('/^[^\x00-\x20;]{1,128}$/D', $parent->getAttribute('id'))) continue;
+                $bytes = base64_decode(trim($image->textContent), true);
+                if ($bytes === false || strlen($bytes) !== 1280) continue;
+                $this->lcdID = $parent->getAttribute('id');
+                return ['image'=>base64_encode($bytes), 'format'=>$this->snapshot['format']];
+            }
+        }
+        return ['error'=>$menus ? 'image' : 'missing'];
+    }
+
+    public function closeDisplay(): void
+    {
+        if ($this->lcdPressed) {
+            try { $this->refreshDisplay('release'); }
+            catch (Throwable) { /* Socket already closed. */ }
+        }
+        $this->lcdID = '';
+        $this->disconnect();
+    }
+
+    public function refreshDisplay(string $action): array
+    {
+        $commands = ['left'=>'MOVE;1','right'=>'MOVE;0','press'=>'MOVE;2','release'=>'MOVE;6','screen'=>'REFRESH'];
+        if ($this->lcdID === '' || !isset($commands[$action])) {
+            throw new RuntimeException('Keine gültige Displayaktion.');
+        }
+        $this->deadline = microtime(true) + $this->timeoutMs / 1000;
+        $this->frame(1, $commands[$action]);
+        if ($action === 'press' || $action === 'release') $this->lcdPressed = $action === 'press';
+        return ['sent'=>true];
+    }
+
+    // Values can arrive independently of either MOVE or REFRESH.
+    public function pollDisplay(): ?array
+    {
+        if ($this->buffer === '') {
+            $read = [$this->socket];
+            $write = $except = [];
+            $ready = @stream_select($read, $write, $except, 0, 20000);
+            if ($ready === false) throw new RuntimeException('Displayverbindung unterbrochen.');
+            if (!$ready) return null;
+        }
+        $this->deadline = microtime(true) + $this->timeoutMs / 1000;
+        $values = $this->document('Values', true);
+        foreach ($values->getElementsByTagName('*') as $node) {
+            if (strtolower($node->localName) === 'readonly' && trim($node->textContent) !== '') return ['error'=>'locked'];
+        }
+        foreach ($values->getElementsByTagName('*') as $item) {
+            if (strtolower($item->localName) !== 'item' || $item->getAttribute('id') !== $this->lcdID) continue;
+            foreach ($item->getElementsByTagName('*') as $field) {
+                if (!in_array(strtolower($field->localName), ['value','img'], true)) continue;
+                $bytes = base64_decode(trim($field->textContent), true);
+                if ($bytes === false || strlen($bytes) !== 1280) return ['error'=>'image'];
+                return ['image'=>base64_encode($bytes), 'format'=>$this->snapshot['format']];
+            }
+            break;
+        }
+        return ['heartbeat'=>true];
     }
 
     private function child(DOMElement $node,string $name): ?DOMElement
@@ -202,34 +307,40 @@ final class LuxtronikWebEEVClient
             }
         };
         $append($root,$message);
+        if (strcasecmp($message->type,'content') === 0 && isset($message->remote) && is_string($message->remote)) {
+            $image = $document->createElement('img');
+            $image->appendChild($document->createTextNode($message->remote));
+            $root->appendChild($image);
+        }
         return $document;
     }
 
-    private function document(string $expected): DOMDocument
+    private function document(string $expected, bool $display = false): DOMDocument
     {
         for ($i=0;$i<32;++$i) {
             $text = $this->message();
             if(trim($text)==='') continue;
-            if(str_starts_with(ltrim($text),'{')) {
-                $document=$this->jsonDocument($text);
-                if(strcasecmp($document->documentElement->localName,$expected)===0) {
-                    if ($expected==='Navigation') $this->snapshot['format']='json';
-                    return $document;
+            $json = str_starts_with(ltrim($text),'{');
+            if ($json) {
+                $document = $this->jsonDocument($text);
+            } else {
+                if (stripos($text,'<!DOCTYPE')!==false || stripos($text,'<!ENTITY')!==false) throw new RuntimeException('Unzulässiger XML-Dokumenttyp.');
+                $previous = libxml_use_internal_errors(true);
+                try {
+                    $document = new DOMDocument();
+                    $valid = $document->loadXML($text,LIBXML_NONET);
+                } finally {
+                    libxml_clear_errors();
+                    libxml_use_internal_errors($previous);
                 }
-                continue;
+                if (!$valid || $document->documentElement===null) throw new RuntimeException('Ungültige EEV-XML-Antwort.');
             }
-            if (stripos($text,'<!DOCTYPE')!==false || stripos($text,'<!ENTITY')!==false) throw new RuntimeException('Unzulässiger XML-Dokumenttyp.');
-            $previous = libxml_use_internal_errors(true);
-            try {
-                $document = new DOMDocument();
-                $valid = $document->loadXML($text,LIBXML_NONET);
-            } finally {
-                libxml_clear_errors();
-                libxml_use_internal_errors($previous);
+            // A new navigation invalidates the permission checked before GET.
+            if ($display && strcasecmp($document->documentElement->localName, 'Navigation') === 0) {
+                throw new RuntimeException('Reglermenü wurde geändert.');
             }
-            if (!$valid || $document->documentElement===null) throw new RuntimeException('Ungültige EEV-XML-Antwort.');
             if (strcasecmp($document->documentElement->localName,$expected)===0) {
-                if ($expected==='Navigation') $this->snapshot['format']='xml';
+                if ($expected==='Navigation') $this->snapshot['format']=$json ? 'json' : 'xml';
                 return $document;
             }
         }
@@ -492,6 +603,115 @@ trait LuxtronikWebEEV
     protected function NewWebEEVClient(int $TimeoutMs = 2000): LuxtronikWebEEVClient
     {
         return new LuxtronikWebEEVClient($this->ReadPropertyString('IPAddress'),8214,$TimeoutMs);
+    }
+
+    private function DisplayReply(string $id, array $reply): void
+    {
+        $this->UpdateVisualizationValue(json_encode(['type'=>'controllerDisplay','id'=>$id] + $reply, JSON_THROW_ON_ERROR));
+    }
+
+    private function HandleDisplayAction(mixed $value): void
+    {
+        if (!is_string($value) || strlen($value) > 256) return;
+        $request = json_decode($value, true, 4);
+        if (!is_array($request) || count($request) !== 3) return;
+        foreach (['id','session'] as $key) {
+            if (!is_string($request[$key] ?? null) || !preg_match('/^[a-f0-9]{32}$/D', $request[$key])) return;
+        }
+        $action = $request['action'] ?? null;
+        if (!in_array($action, ['open','screen','left','right','press','release','close'], true)) return;
+        $id = $request['id'];
+        $session = $request['session'];
+        $lock = 'WPLUX.DisplayRequest.'.$this->InstanceID;
+        if (!IPS_SemaphoreEnter($lock, 100)) return;
+        try {
+            $current = json_decode($this->GetBuffer('DisplayRequest'), true);
+            $same = ($current['session'] ?? '') === $session;
+            if ($action === 'close') {
+                if ($same) $this->SetBuffer('DisplayRequest', '');
+                return;
+            }
+            if (!$this->ReadPropertyBoolean('InstanceStatus') || !$this->DeviceAddressConfigured()
+                || $this->InvalidSelectionProperty() !== null || $this->InterfaceSupport('websocket') === false) {
+                $this->DisplayReply($id, ['error'=>'disabled']);
+                return;
+            }
+            $alive = ($current['until'] ?? 0) > microtime(true);
+            if ($action === 'open' && $alive) {
+                $this->DisplayReply($id, ['error'=>'busy']);
+                return;
+            }
+            if ($action !== 'open' && (!$same || !$alive)) {
+                $this->DisplayReply($id, ['error'=>'connection']);
+                return;
+            }
+            // One outstanding request per dialog. Never start another login to replay a key.
+            $request['until'] = microtime(true) + 6;
+            $this->SetBuffer('DisplayRequest', json_encode($request, JSON_THROW_ON_ERROR));
+            if ($action === 'open' && !IPS_RunScriptText('WPLUX_RunDisplaySession('.$this->InstanceID.');')) {
+                $this->SetBuffer('DisplayRequest', '');
+                $this->DisplayReply($id, ['error'=>'connection']);
+            }
+        } finally {
+            IPS_SemaphoreLeave($lock);
+        }
+    }
+
+    /** A single background script owns the socket until the dialog closes or stops polling. */
+    public function RunDisplaySession(): void
+    {
+        $lock = 'WPLUX.DisplaySession.'.$this->InstanceID;
+        if (!IPS_SemaphoreEnter($lock, 500)) return;
+        try {
+            $this->RunWithInstanceInterface(fn() => $this->ServeDisplay());
+        } finally {
+            IPS_SemaphoreLeave($lock);
+        }
+    }
+
+    private function ServeDisplay(): void
+    {
+        $request = json_decode($this->GetBuffer('DisplayRequest'), true);
+        if (($request['action'] ?? '') !== 'open' || $request['until'] <= microtime(true)) return;
+        $session = $request['session'];
+        $streamID = $request['id'];
+        $source = $this->WebEEVSourceKey();
+        $client = $this->NewWebEEVClient(3500);
+        $last = null;
+        try {
+            while (true) {
+                $request = json_decode($this->GetBuffer('DisplayRequest'), true);
+                if (($request['session'] ?? '') !== $session || $request['until'] <= microtime(true)) return;
+                if ($request['id'] === $last) {
+                    try {
+                        $frame = $client->pollDisplay();
+                    } catch (Throwable) {
+                        $frame = ['error'=>'connection'];
+                    }
+                    if ($frame !== null) $this->DisplayReply($streamID, $frame);
+                    if (isset($frame['error'])) return;
+                    continue;
+                }
+                $last = $request['id'];
+                if (!$this->ReadPropertyBoolean('InstanceStatus') || $source !== $this->WebEEVSourceKey()) {
+                    $this->DisplayReply($last, ['error'=>'disabled']);
+                    return;
+                }
+                try {
+                    $reply = $request['action'] === 'open'
+                        ? $client->openDisplay($this->ReadPropertyString('WebSocketPassword'))
+                        : $client->refreshDisplay($request['action']);
+                } catch (LuxtronikInstanceUnavailable $error) {
+                    throw $error;
+                } catch (Throwable $error) {
+                    $reply = ['error'=>'connection'];
+                }
+                $this->DisplayReply($last, $reply);
+                if (isset($reply['error'])) return;
+            }
+        } finally {
+            $client->closeDisplay();
+        }
     }
 
     private function WebEEVCache(): array

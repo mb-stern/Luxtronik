@@ -515,7 +515,6 @@ trait LuxtronikVisualization
     #wp-luxtronik-dialog a { color: inherit; }
     #wp-luxtronik-help { margin: 0; font-size: 14px; }
     #wp-luxtronik-help:empty { display: none; }
-    #wp-luxtronik-password { width: min(36vw, 13em); min-width: 0; padding: 6px; margin-right: 6px; font: inherit; }
     #wp-luxtronik-login { display: flex; margin: 0; flex: 0 0 auto; }
     #wp-luxtronik-device { display: flex; flex-direction: column; align-items: center; flex: 0 0 auto; padding: 16px; border-radius: 14px; background: color-mix(in srgb, var(--wp-dialog-color, CanvasText) 6%, var(--wp-dialog-background, Canvas)); }
     #wp-luxtronik-display { display: block; width: min(100%, max(0px, calc((100vh - 216px) * 2.5 + 16px))); width: min(100%, max(0px, calc((100dvh - 216px) * 2.5 + 16px))); height: auto; flex: 0 0 auto; background: #0000ff; image-rendering: pixelated; border: 8px solid #252a30; border-radius: 5px; box-sizing: border-box; cursor: pointer; touch-action: manipulation; }
@@ -552,7 +551,6 @@ trait LuxtronikVisualization
     <div class="wp-luxtronik-header">
         <a id="wp-luxtronik-external" target="_blank" rel="noopener noreferrer" aria-label="Originalinterface öffnen" title="Originalinterface öffnen"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 17L17 7M7 7H17V17"/></svg></a>
         <form id="wp-luxtronik-login" autocomplete="off">
-            <input hidden id="wp-luxtronik-password" type="password" autocomplete="off" maxlength="256" aria-label="Webinterface-Passwort" placeholder="Passwort">
             <button type="submit" aria-label="Erneut verbinden" title="Erneut verbinden"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 3V9H15M21 9A9 9 0 1 0 18.35 18.35"/></svg></button>
         </form>
         <button id="wp-luxtronik-close" type="button" aria-label="Schließen" title="Schließen"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M6 6L18 18M18 6L6 18"/></svg></button>
@@ -2504,27 +2502,18 @@ window.SymconHeatPump = {
         const luxtronikDialog = document.getElementById('wp-luxtronik-dialog');
         const luxtronikExternal = document.getElementById('wp-luxtronik-external');
         const luxtronikCanvas = document.getElementById('wp-luxtronik-display');
-        const loginInput = document.getElementById('wp-luxtronik-password');
         // Browser sessions authenticate independently. Never include Symcon credentials in tile data.
-        let displayPassword = null;
-        const forgetDisplayLogin = () => {
-            displayPassword = null;
-            loginInput.value = '';
-            loginInput.hidden = true;
-        };
         const luxtronikHelp = document.getElementById('wp-luxtronik-help');
         const luxtronikControls = document.getElementById('wp-luxtronik-controls');
-        let luxtronikSocket = null;
-        let luxtronikRefresh = null;
-        let luxtronikTimeout = null;
-        let luxtronikRetryTimer = null;
-        let luxtronikRetryCount = 0;
-        let luxtronikConnectedAt = 0;
-        let luxtronikReconnectOnVisible = false;
-        let luxtronikMenuID = '';
-        let luxtronikMenus = [];
-        let luxtronikMenuIndex = -1;
-        let luxtronikDisplayID = '';
+        let displaySession = null;
+        let displayRequest = null;
+        const displayID = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2,'0')).join('');
+        let displayTimer = null;
+        let displayRetries = 0;
+        const displayKeys = [];
+        let displayStreamID = null;
+        let displayRefresh = null;
+        let displayWatchdog = null;
         let luxtronikReady = false;
         let luxtronikPressed = false;
         let luxtronikWebPath = '';
@@ -2543,56 +2532,94 @@ window.SymconHeatPump = {
             if (currentConfig.luxtronikWebInterfacePaths && luxtronikWebPath) url.pathname = luxtronikWebPath;
             luxtronikExternal.href = url.href;
         };
-        const sendLuxtronikMove = (direction) => {
-            if (luxtronikReady && luxtronikSocket && luxtronikSocket.readyState === WebSocket.OPEN) {
-                luxtronikSocket.send('MOVE;' + direction);
+        const stopLuxtronik = () => {
+            clearTimeout(displayTimer);
+            const session = displaySession;
+            clearInterval(displayRefresh);
+            clearTimeout(displayWatchdog);
+            displayKeys.length = 0;
+            luxtronikPressed = false;
+            displaySession = displayRequest = displayStreamID = null;
+            if (session) {
+                try { requestAction('ControllerDisplay', JSON.stringify({id: displayID(), session, action:'close'})); }
+                catch (_) { /* Server expires abandoned sessions. */ }
             }
+            luxtronikReady = false;
+            luxtronikControls.disabled = true;
+            luxtronikCanvas.getContext('2d').clearRect(0, 0, 160, 64);
+        };
+        const displayFailure = (error) => {
+            const messages = {
+                locked: 'Die Fernsteuerung ist vom Regler nicht zur Bedienung freigegeben.',
+                disabled: 'Reglerdisplay nicht verfügbar. Instanz und Verbindung prüfen.',
+                missing: 'Keine Fernsteuerung gefunden. Webinterface-Passwort in Symcon und Freigabe am Regler prüfen.',
+                image: 'Der Regler liefert kein gültiges Displaybild.',
+                busy: 'Die Verbindung zum Regler ist belegt.',
+                connection: 'Verbindung fehlgeschlagen. Regler und Webinterface-Passwort in Symcon prüfen.'
+            };
+            const keyPending = displayRequest && !['open','screen'].includes(displayRequest.action);
+            stopLuxtronik();
+            luxtronikHelp.textContent = (messages[error] || messages.connection)
+                + (keyPending ? ' Tastendruck nicht bestätigt.' : '');
+            if (['busy','connection'].includes(error) && displayRetries < 3 && !document.hidden) {
+                const delay = [1000, 3000, 10000][displayRetries++];
+                luxtronikHelp.textContent += ' Wiederverbindung …';
+                displayTimer = setTimeout(() => requestDisplay('open'), delay);
+            }
+        };
+        const requestDisplay = action => {
+            if (!luxtronikDialog.open || document.hidden || displayRequest) return;
+            clearTimeout(displayTimer);
+            if (action === 'open') displaySession = displayID();
+            if (!displaySession) return;
+            displayRequest = {id: displayID(), session: displaySession, action};
+            displayTimer = setTimeout(() => displayFailure('connection'), 6500);
+            try {
+                requestAction('ControllerDisplay', JSON.stringify(displayRequest));
+            } catch (_) { displayFailure('connection'); }
+        };
+        const handleDisplay = data => {
+            if (!luxtronikDialog.open) return;
+            const pending = displayRequest && data.id === displayRequest.id;
+            if (!pending && (!displayStreamID || data.id !== displayStreamID)) return;
+            if (data.error) { displayFailure(data.error); return; }
+            if (pending) {
+                clearTimeout(displayTimer);
+                if (displayRequest.action === 'open') {
+                    displayStreamID = data.id;
+                    displayRefresh = setInterval(() => requestDisplay('screen'), 1000);
+                }
+                displayRequest = null;
+            }
+            if (data.id === displayStreamID) {
+                clearTimeout(displayWatchdog);
+                displayWatchdog = setTimeout(() => displayFailure('connection'), 6500);
+                if (!data.heartbeat) {
+                    try { drawLuxtronikDisplay(data.image); }
+                    catch (_) { displayFailure('image'); return; }
+                    displayRetries = 0;
+                    luxtronikWebPath = currentConfig.luxtronikWebInterfacePaths?.[data.format] || '';
+                    updateLuxtronikExternalLink();
+                }
+            }
+            if (!displayRequest && displayKeys.length) requestDisplay(displayKeys.shift());
+        };
+        const sendLuxtronikMove = direction => {
+            if (!luxtronikReady) return;
+            const action = {0:'right', 1:'left', 2:'press', 6:'release'}[direction];
+            if (!displayRequest) requestDisplay(action);
+            else if (displayKeys.length < 32 || action === 'release') displayKeys.push(action);
         };
         const releaseLuxtronikButton = () => {
             if (luxtronikPressed) sendLuxtronikMove(6);
             luxtronikPressed = false;
         };
-        const stopLuxtronik = () => {
-            releaseLuxtronikButton();
-            clearInterval(luxtronikRefresh);
-            clearTimeout(luxtronikTimeout);
-            clearTimeout(luxtronikRetryTimer);
-            luxtronikRefresh = luxtronikTimeout = luxtronikRetryTimer = null;
-            luxtronikReconnectOnVisible = false;
-            const socket = luxtronikSocket;
-            luxtronikSocket = null;
-            if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000, 'Bedienverbindung beendet');
-            luxtronikMenuID = luxtronikDisplayID = '';
-            luxtronikMenus = [];
-            luxtronikMenuIndex = -1;
-            luxtronikReady = false;
-            luxtronikControls.disabled = true;
-            luxtronikCanvas.getContext('2d').clearRect(0, 0, 160, 64);
-        };
-        const failLuxtronik = (message) => {
+        const connectLuxtronik = () => {
             stopLuxtronik();
-            forgetDisplayLogin();
-            loginInput.hidden = false;
-            luxtronikHelp.textContent = message;
-        };
-        const retryLuxtronik = (message) => {
-            stopLuxtronik();
-            if (!luxtronikDialog.open) return;
-            if (luxtronikRetryCount >= 3) {
-                luxtronikHelp.textContent = message + ' Bitte erneut verbinden oder das Originalinterface öffnen.';
-                return;
-            }
-            if (document.hidden) {
-                luxtronikReconnectOnVisible = true;
-                luxtronikHelp.textContent = message + ' Die Verbindung wird wiederhergestellt, sobald die Visu sichtbar ist.';
-                return;
-            }
-            const delay = [1000, 3000, 10000][luxtronikRetryCount++];
-            luxtronikHelp.textContent = message + ' Automatische Wiederverbindung in ' + (delay / 1000) + ' Sekunden …';
-            luxtronikRetryTimer = setTimeout(() => {
-                luxtronikRetryTimer = null;
-                if (luxtronikDialog.open) connectLuxtronik(true);
-            }, delay);
+            displayRetries = 0;
+            updateLuxtronikExternalLink();
+            luxtronikHelp.textContent = 'Reglerdisplay wird über Symcon geladen …';
+            requestDisplay('open');
         };
         // Same 160 x 64, vertically packed monochrome LCD format as Lux.js.
         const drawLuxtronikDisplay = (encoded) => {
@@ -2616,193 +2643,6 @@ window.SymconHeatPump = {
             luxtronikControls.disabled = false;
             if (firstFrame && document.activeElement?.tagName !== 'INPUT') luxtronikCanvas.focus({preventScroll: true});
             luxtronikHelp.textContent = '';
-        };
-        const luxtronikElements = (node, name) => Array.from(node.getElementsByTagName('*'))
-            .filter(element => element.localName.toLowerCase() === name);
-        const luxtronikChildText = (node, name) => Array.from(node.children)
-            .find(child => child.localName.toLowerCase() === name)?.textContent.trim() || '';
-        const validLuxtronikID = (id) => typeof id === 'string' && id.length > 0 && id.length <= 128 && !/[\x00-\x20;]/.test(id);
-        const requestLuxtronikMenu = (index) => {
-            const menu = luxtronikMenus[index];
-            if (!menu) throw new Error('Missing LCD image');
-            // Honor the navigation lock used by the original buildNavLine().
-            if (menu.readOnly) {
-                failLuxtronik('Die Fernsteuerung ist vom Regler nicht zur Bedienung freigegeben. Bitte das Originalinterface öffnen.');
-                return;
-            }
-            releaseLuxtronikButton();
-            luxtronikReady = false;
-            luxtronikControls.disabled = true;
-            luxtronikMenuIndex = index;
-            luxtronikMenuID = menu.id;
-            luxtronikDisplayID = '';
-            luxtronikSocket.send('GET;' + menu.id);
-        };
-        // New firmware sends the same menu tree as JSON and the LCD as Content.remote.
-        // Build DOM nodes directly so JSON text never becomes markup.
-        const parseLuxtronikDocument = (text) => {
-            if (!text.trimStart().startsWith('{')) {
-                const xml = new DOMParser().parseFromString(text, 'application/xml');
-                if (xml.querySelector('parsererror')) throw new Error('Invalid XML');
-                return xml;
-            }
-            const message = JSON.parse(text);
-            if (!message || typeof message.type !== 'string' || !/^[a-zA-Z][a-zA-Z0-9_-]{0,31}$/.test(message.type)) {
-                throw new Error('Invalid JSON response');
-            }
-            const xml = document.implementation.createDocument(null, message.type);
-            let remaining = 4096;
-            const append = (parent, node, depth = 0) => {
-                if (!node || typeof node !== 'object' || Array.isArray(node) || depth > 32 || --remaining < 0) {
-                    throw new Error('Invalid JSON item');
-                }
-                if (node.id !== undefined) {
-                    if (typeof node.id !== 'string') throw new Error('Invalid JSON ID');
-                    parent.setAttribute('id', node.id);
-                }
-                for (const name of ['name', 'value', 'readOnly']) {
-                    const value = node[name];
-                    if (value === undefined || value === null) continue;
-                    if (!['string', 'number', 'boolean'].includes(typeof value) || (typeof value === 'number' && !Number.isFinite(value))
-                        || (name === 'readOnly' && typeof value !== 'boolean')) throw new Error('Invalid JSON field');
-                    const field = xml.createElement(name);
-                    // JSON false means unlocked, not the nonempty XML string "false".
-                    field.textContent = name === 'readOnly' ? (value ? '1' : '') : String(value);
-                    parent.append(field);
-                }
-                if (node.items !== undefined) {
-                    if (!Array.isArray(node.items)) throw new Error('Invalid JSON items');
-                    for (const child of node.items) {
-                        const item = xml.createElement('item');
-                        parent.append(item);
-                        append(item, child, depth + 1);
-                    }
-                }
-            };
-            append(xml.documentElement, message);
-            if (message.type.toLowerCase() === 'content' && message.remote !== undefined) {
-                if (typeof message.remote !== 'string' || !validLuxtronikID(message.id)) throw new Error('Invalid JSON display');
-                const item = xml.createElement('item');
-                item.setAttribute('id', message.id);
-                const image = xml.createElement('img');
-                image.textContent = message.remote;
-                item.append(image);
-                xml.documentElement.append(item);
-            }
-            return xml;
-        };
-        const readLuxtronikResponse = (text) => {
-            if (typeof text !== 'string' || text.length > 262144) throw new Error('Invalid response');
-            const root = parseLuxtronikDocument(text).documentElement;
-            const type = root.localName.toLowerCase();
-            if (type === 'navigation') {
-                const format = text.trimStart().startsWith('{') ? 'json' : 'xml';
-                luxtronikWebPath = currentConfig.luxtronikWebInterfacePaths?.[format] || '';
-                updateLuxtronikExternalLink();
-                const menus = luxtronikElements(root, 'item').filter(item =>
-                    ['fernsteuerung', 'fernbedienung', 'remotecontrol', 'remotedisplay'].includes(
-                        luxtronikChildText(item, 'name').toLowerCase().replace(/[\s_-]+/g, '')))
-                    .map(item => ({id: item.getAttribute('id'), readOnly: luxtronikChildText(item, 'readonly')}))
-                    .filter(menu => validLuxtronikID(menu.id))
-                    .filter((menu, index, all) => all.findIndex(other => other.id === menu.id) === index)
-                    .slice(0, 8);
-                if (!menus.length) {
-                    failLuxtronik('Die Fernsteuerung wird vom Regler nicht angeboten. Bitte das Originalinterface separat öffnen.');
-                    return;
-                }
-                const current = menus.findIndex(menu => menu.id === luxtronikMenuID);
-                luxtronikMenus = menus;
-                // A repeated navigation must still honor a newly advertised lock.
-                if (current < 0 || menus[current].readOnly) requestLuxtronikMenu(current < 0 ? 0 : current);
-                else luxtronikMenuIndex = current;
-            } else if (type === 'content' && luxtronikMenuID) {
-                // Some interfaces wrap the bitmap in <value> or another container.
-                for (const image of luxtronikElements(root, 'img')) {
-                    let item = image.parentElement;
-                    while (item && item !== root && !(item.localName.toLowerCase() === 'item' && validLuxtronikID(item.getAttribute('id')))) {
-                        item = item.parentElement;
-                    }
-                    if (!item || item === root) continue;
-                    try {
-                        drawLuxtronikDisplay(image.textContent);
-                        luxtronikDisplayID = item.getAttribute('id');
-                        return true;
-                    } catch (_) { /* Try the next advertised bitmap/menu, never a guessed endpoint. */ }
-                }
-                requestLuxtronikMenu(luxtronikMenuIndex + 1);
-            } else if (type === 'values' && luxtronikDisplayID) {
-                const item = luxtronikElements(root, 'item').find(node => node.getAttribute('id') === luxtronikDisplayID);
-                if (item) {
-                    const image = luxtronikElements(item, 'img')[0];
-                    drawLuxtronikDisplay(image ? image.textContent : luxtronikChildText(item, 'value'));
-                }
-            }
-            return ['navigation', 'content', 'values'].includes(type);
-        };
-        const connectLuxtronik = (retry = false) => {
-            stopLuxtronik();
-            if (!retry) luxtronikRetryCount = 0;
-            const address = getLuxtronikWebURL();
-            if (!address || !luxtronikDialog.open) return;
-            const url = new URL(address);
-            updateLuxtronikExternalLink();
-            // The uploaded Lux.js uses unencrypted ws on 8214, including for HTTPS web URLs.
-            const pageProtocol = window.location.protocol === 'about:'
-                ? new URL(document.baseURI).protocol : window.location.protocol;
-            if (pageProtocol === 'https:') {
-                luxtronikHelp.textContent = 'Die Fernsteuerung verwendet einen unverschlüsselten WebSocket (Port 8214). Aus einer HTTPS-Visu bitte „Originalinterface öffnen“ wählen und dort „Fernsteuerung“ öffnen.';
-                return;
-            }
-            if (!('WebSocket' in window)) {
-                luxtronikHelp.textContent = 'Der Browser unterstützt keine WebSockets. Bitte das Originalinterface öffnen.';
-                return;
-            }
-            if (displayPassword === null) {
-                loginInput.hidden = false;
-                luxtronikHelp.textContent = 'Webinterface-Passwort für ' + url.hostname + ' eingeben und ↻ drücken. Verbindung unverschlüsselt (Port 8214).';
-                loginInput.focus();
-                return;
-            }
-            url.protocol = 'ws:';
-            url.port = '8214';
-            url.pathname = '/';
-            url.search = url.hash = '';
-            luxtronikHelp.textContent = 'Verbinde mit der Luxtronik …';
-            try {
-                const socket = new WebSocket(url.href, 'Lux_WS');
-                luxtronikSocket = socket;
-                luxtronikTimeout = setTimeout(() => failLuxtronik('Keine Displaydaten empfangen. Passwort und Erreichbarkeit von Port 8214 prüfen oder das Originalinterface öffnen.'), 12000);
-                socket.onopen = () => {
-                    if (luxtronikSocket !== socket) return;
-                    luxtronikConnectedAt = Date.now();
-                    socket.send('LOGIN;' + (displayPassword || '0'));
-                    luxtronikHelp.textContent = 'Anmeldung gesendet – warte auf die Geräteanzeige …';
-                    luxtronikRefresh = setInterval(() => {
-                        if (luxtronikSocket === socket && socket.readyState === WebSocket.OPEN) socket.send('REFRESH');
-                    }, 1000);
-                };
-                socket.onmessage = (event) => {
-                    if (luxtronikSocket !== socket) return;
-                    try {
-                        const recognized = readLuxtronikResponse(event.data);
-                        if (recognized && luxtronikSocket === socket && luxtronikReady) {
-                            // Empty Values responses are valid heartbeats for an unchanged LCD.
-                            clearTimeout(luxtronikTimeout);
-                            luxtronikTimeout = setTimeout(() => retryLuxtronik('Keine Antwort vom Regler.'), 15000);
-                            if (Date.now() - luxtronikConnectedAt >= 30000) luxtronikRetryCount = 0;
-                        }
-                    }
-                    catch (_) { failLuxtronik('Die Displaydaten konnten nicht gelesen werden. Bitte erneut verbinden oder das Originalinterface öffnen.'); }
-                };
-                socket.onerror = () => {
-                    if (luxtronikSocket === socket) retryLuxtronik('Verbindung fehlgeschlagen. Der Regler muss auf Port 8214 erreichbar sein.');
-                };
-                socket.onclose = () => {
-                    if (luxtronikSocket === socket) retryLuxtronik('Verbindung zur Luxtronik beendet.');
-                };
-            } catch (_) {
-                failLuxtronik('Der Browser konnte die Verbindung nicht öffnen. Bitte das Originalinterface separat öffnen.');
-            }
         };
         const historyText = entry => String(entry.text || '').replace(/\s*\(\d{3,5}\)\s*$/, '');
         const renderHistoryEntries = (list, entries, emptyText) => {
@@ -2855,7 +2695,6 @@ window.SymconHeatPump = {
         });
         const closeLuxtronikWebInterface = () => {
             if (!luxtronikDialog) return;
-            forgetDisplayLogin();
             stopLuxtronik();
             if (typeof luxtronikDialog.close === 'function') luxtronikDialog.close();
             else luxtronikDialog.removeAttribute('open');
@@ -2868,7 +2707,7 @@ window.SymconHeatPump = {
             connectLuxtronik();
         };
         if (luxtronikDialog) {
-            luxtronikDialog.addEventListener('close', () => { if (!luxtronikDialog.open) { forgetDisplayLogin(); stopLuxtronik(); } });
+            luxtronikDialog.addEventListener('close', () => { if (!luxtronikDialog.open) { stopLuxtronik(); } });
             luxtronikDialog.addEventListener('cancel', (event) => {
                 event.preventDefault();
                 closeLuxtronikWebInterface();
@@ -2876,23 +2715,14 @@ window.SymconHeatPump = {
             window.addEventListener('pagehide', closeLuxtronikWebInterface);
             window.addEventListener('blur', releaseLuxtronikButton);
             document.addEventListener('visibilitychange', () => {
-                if (!document.hidden && luxtronikDialog.open && luxtronikReconnectOnVisible) connectLuxtronik(true);
+                if (!luxtronikDialog.open) return;
+                if (document.hidden) stopLuxtronik();
+                else connectLuxtronik();
             });
             document.getElementById('wp-luxtronik-close').addEventListener('click', closeLuxtronikWebInterface);
-            document.getElementById('wp-luxtronik-login').addEventListener('submit', (event) => {
+            document.getElementById('wp-luxtronik-login').addEventListener('submit', event => {
                 event.preventDefault();
-                if (!luxtronikDialog.open) return;
-                if (!loginInput.hidden) {
-                    const password = loginInput.value;
-                    loginInput.value = '';
-                    if (new TextEncoder().encode(password).length > 256 || /[;\r\n\x00]/.test(password)) {
-                        failLuxtronik('Das Passwort enthält unzulässige Zeichen oder ist zu lang.');
-                        return;
-                    }
-                    displayPassword = password;
-                    loginInput.hidden = true;
-                }
-                connectLuxtronik();
+                if (luxtronikDialog.open && !displayRequest) connectLuxtronik();
             });
             for (const button of luxtronikControls.querySelectorAll('[data-luxtronik-turn]')) {
                 button.addEventListener('click', () => sendLuxtronikMove(Number(button.dataset.luxtronikTurn)));
@@ -4241,6 +4071,10 @@ window.SymconHeatPump = {
                 return;
             }
 
+            if (data.type === 'controllerDisplay') {
+                handleDisplay(data);
+                return;
+            }
             if (data.command === 'reloadHtml') {
                 window.location.reload();
                 return;

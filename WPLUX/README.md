@@ -67,7 +67,7 @@ direkt im Formular:
 | IP-Adresse | Netzwerkadresse der Wärmepumpe |
 | Java-Port | 8889 bzw. 8888 |
 | Aktualisierungsintervall | Gemeinsamer Abfragetakt für die benötigten Datenquellen |
-| Webinterface-Passwort | Zugang für serverseitige WebSocket-Abfragen und Diagnose |
+| Webinterface-Passwort | Zugang für WebSocket-Abfragen, Reglerdisplay und Diagnose |
 | Modbus-Port / Geräteadresse | Direkte SHI-Verbindung zum Regler, normalerweise 502 / 1 |
 | Modbus-Antwortwartezeit | Wartezeit auf eine Antwort in Millisekunden; kein zusätzliches Abfrageintervall |
 
@@ -252,12 +252,13 @@ Heizkreis 1 (Standard) verwendet den normalen WP-Vorlauf. Bei zwei
 Heizkreisen werden die Mischkreis-Vorlauftemperaturen 1 und 2 verwendet, ohne
 Mischersymbole zu zeichnen. Der optionale Puffer ist ein Reihenpuffer im Rücklauf.
 
-Regler / Display öffnet das bedienbare Reglerdisplay über WebSocket. Alte
-XML- und neue JSON-Antworten werden unterstützt. Das in Symcon gespeicherte Passwort
-bleibt auf dem Server. Beim Öffnen des Displays das Webinterface-Passwort für den
-angezeigten Host eingeben und mit ↻ bestätigen. Die direkte Verbindung auf Port 8214
-ist unverschlüsselt. Nur im vertrauten Netz verwenden. Das Original-Webinterface
-lässt sich ebenfalls öffnen.
+**Regler / Display** zeigt das Reglerdisplay über Symcon an, auch in der HTTPS-Visualisierung.
+Symcon verwendet die IP-Adresse und das Webinterface-Passwort der Instanz.
+Die Kachel erhält nur das Displaybild und Statusmeldungen. Wer die Kachel bedienen
+darf, kann damit auch die freigegebenen Reglerfunktionen bedienen. Den Zugriff
+entsprechend einschränken. Die Verbindung von Symcon zum Regler auf Port 8214
+ist unverschlüsselt und gehört in ein vertrautes Netz. Der separate Link zum
+Original-Webinterface öffnet weiterhin die Reglerseite im Browser.
 
 Die Grafik übernimmt die im Modul berechneten COP-/JAZ-Variablen und nutzt die
 volle Kachelfläche. Ab Symcon 9.1 kann die Titelzeile in den visuellen Einstellungen
@@ -319,7 +320,7 @@ Instanzkonfiguration wiederherstellen. Eine fehlende Zeile gilt nicht als Abwahl
 
 ### 8. Versionen
 
-Version 5.0 (Beta, Stand 16.12.2026)
+Version 5.0 (Beta, Stand 28.12.2026)
 
 Neue Symcon-Kachel mit Wärmepumpengrafik
 
@@ -340,7 +341,7 @@ Weitere Neuerungen
 - SHI bietet eigene Steuervariablen für die externe Regelung. Beim Senden setzt das Modul den benötigten Modus, prüft Freigaben und Grenzen und liest den Wert zur Bestätigung zurück. Temperaturen, Offsets und Leistungsgrenzen lassen sich in 0,1er-Schritten einstellen.
 - Bei fehlender externer Leistungsquelle berechnet das Modul den COP automatisch mit der internen elektrischen Leistungsaufnahme (Java-ID 268).
 - JAZ mit internem Stromzähler (ID 110310) auch über WebSocket ohne SHI. Externe Zähler haben Vorrang. Bei Zählerwechsel beginnt ein neuer Messzeitraum.
-- Das Reglerdisplay fragt das Passwort beim Öffnen ab. Die Kachel enthält kein gespeichertes Passwort mehr.
+- Reglerdisplay über Symcon ohne erneute Passworteingabe. Die Pfeiltasten reagieren unabhängig von der Bildaktualisierung.
 - SHI-Schreibfreigaben gelten standardmässig pro ausgewähltem Ziel. Java-Zeitprogramme nutzen eine gemeinsame Abfrage und prüfen die Parameternummern.
 - Fehlerhafte Auswahllisten lassen bestehende Variablen unverändert. Bei fehlendem Stromzähler bleibt der letzte JAZ-Wert erhalten.
 

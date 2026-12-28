@@ -261,11 +261,11 @@ und ihre Variablenbindungen über UpdateVisualizationValue.
 
 ## Reglerdisplay
 
-Das übernommene Reglerdisplay nutzt die IP-Adresse dieser Instanz, nicht deren
-Java-Datenport. Es verbindet sich nur nach bewusstem Öffnen im Browser über das
-ursprüngliche WebSocket-Protokoll mit dem Regler. Aus einer HTTPS-Visualisierung
-bietet es das separat geöffnete Originalinterface an. Im SHI-Lesebetrieb und bei
-deaktivierter Instanz wird das Bedienfeld nicht angeboten.
+Beim Öffnen fordert die Kachel das Display über die Symcon-Aktion `ControllerDisplay`
+an. Symcon verbindet sich mit der konfigurierten Wärmepumpe, prüft die Freigabe im
+Menü und liefert das Bild über `UpdateVisualizationValue`. Der Browser benötigt
+keinen direkten Reglerzugriff. Über die Kachel lassen sich die vom Regler
+freigegebenen Funktionen bedienen. Nur berechtigten Personen Zugriff geben.
 
 „Originalinterface öffnen“ wählt die Adresse anhand des empfangenen
 WebSocket-Formats. Bei XML verwendet das Modul `/Webserver/index.html`, bei
@@ -275,7 +275,8 @@ Modul das Format der nächsten gültigen WebSocket-Navigationsantwort.
 
 XML-Nachrichten älterer Firmware und JSON-Nachrichten neuerer Firmware werden
 automatisch unterschieden. Bei JSON wird die LCD-Bitmap aus `Content.remote`
-gelesen; nachfolgende `Values.items` aktualisieren sie über ihre Displaykennung.
+gelesen. Danach aktualisieren XML- oder JSON-Nachrichten vom Typ `Values` das Bild
+über die Displaykennung innerhalb derselben Verbindung.
 Die JSON-Navigationsflags `readOnly: false` und `readOnly: true` werden als
 Freigabe beziehungsweise Sperre behandelt. Die serverseitige WebSocket-Abfrage
 und deren Diagnose unterstützen ebenfalls beide Nachrichtenformen.
@@ -391,11 +392,10 @@ beide Werte über die vorhandene optionale Java-Ergänzung kommen. Es werden kei
 zusätzlichen Messwertobjekte und kein eigener Abtau-Countdown erzeugt.
 
 Das LUX-Fenster übernimmt Hintergrund, Text und Buttons aus dem Symcon-Design,
-unabhängig von der Hell-/Dunkel-Voreinstellung des Browsers. Für die direkte
-Displayverbindung das Webinterface-Passwort beim Öffnen eingeben und mit ↻ bestätigen.
-Das in Symcon gespeicherte Passwort wird nicht an die Kachel übertragen.
-Nach der Anmeldung stehen oben die drei Symbole für **Originalinterface öffnen** (↗),
-**Erneut verbinden** (↻) und **Schließen** (×) in einer Zeile. Überschrift und
+unabhängig von der Hell-/Dunkel-Voreinstellung. Die drei Symbole öffnen das
+Originalinterface (↗), verbinden erneut (↻) oder schliessen das Fenster (×).
+Die Kachel überträgt Drücken und Loslassen von Enter getrennt. Die Pfeile
+bleiben während der sekündlichen Bildabfrage bedienbar. Überschrift und
 Verbindungsstatus entfallen bei vorhandenem Displaybild; Hinweise erscheinen,
 wenn noch kein Bild empfangen wurde oder die Verbindung scheitert. Das Display
 passt sich auch der verfügbaren Höhe an, damit die Bedienpfeile sichtbar bleiben.

@@ -49,11 +49,20 @@ Die gespeicherten Verbindungseinstellungen werden verwendet. Die Diagnose erstel
 keine Variablen und schreibt keine Reglerparameter. Sie benötigt keine geöffnete Visu
 und funktioniert auch bei HTTPS, weil der Browser keine Diagnose-Verbindung aufbaut.
 In der Visu bleibt das LUX-Gerätedisplay mit Bedienung und Erneut verbinden.
-Für die direkte Displayverbindung das Passwort beim Öffnen des Dialogs eingeben.
-Das Eingabefeld wird nach dem Absenden geleert. Die automatische Wiederverbindung
-verwendet das Passwort nur bis zum Schliessen des Dialogs oder einem Wechsel des
-Zielhosts. Die Kachel erhält das in der Instanz gespeicherte Passwort nicht.
-Die unverschlüsselte Verbindung auf Port 8214 nur im vertrauten Netz verwenden.
+Symcon meldet sich mit dem hinterlegten Webinterface-Passwort an. Der Browser
+übermittelt nur die gewählte Aktion und eine zufällige Anfragekennung. Das
+Passwort und die Rohantworten des Reglers gelangen nicht in die Kachel.
+Die Verbindung von Symcon zum Regler auf Port 8214 ist unverschlüsselt.
+
+Pro Instanz hält Symcon eine Displayverbindung offen. Die Kachel fordert jede
+Sekunde das aktuelle Bild an. Tastendrücke werden unabhängig davon in der
+Reihenfolge der Eingabe gesendet. Anmeldung und
+Menüaufruf erfolgen einmal beim Öffnen. Symcon verarbeitet weitere Tastendrücke
+und Bildänderungen innerhalb derselben Sitzung. Ohne weitere Anfragen endet
+die Sitzung nach sechs Sekunden. Eine zweite Kachel kann währenddessen keine
+Tasten in der laufenden Sitzung auslösen.
+Nach einem Verbindungsfehler versucht die Kachel höchstens dreimal, ein neues
+Bild zu laden. Sie wiederholt keine Tastendrücke. Beim Schliessen endet die Abfrage.
 
 Der erste Gerätebericht enthielt 104 Einträge auf zehn Informationsseiten. `count`
 ist die Zahl der Roh-Einträge, `mappedCount` die Zahl der daraus zugeordneten
