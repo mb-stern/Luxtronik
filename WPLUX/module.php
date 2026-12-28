@@ -928,6 +928,10 @@ class Luxtronik extends IPSModuleStrict
 
     public function RequestAction(string $Ident, mixed $Value): void 
     {
+        if ($Ident === 'ControllerDisplay') {
+            $this->HandleDisplayAction($Value);
+            return;
+        }
         if ($Ident === 'SetHeaterSwitch') {
             $this->HandleHeaterSwitchAction($Value);
             return;

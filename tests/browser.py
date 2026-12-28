@@ -5,7 +5,7 @@ Optional integrated browser regression: PHP, Playwright and Chromium are prerequ
 Run from the repository: python3 tests/browser.py
 Only local fixtures are served; no real Symcon or device actions are used.
 """
-import base64
+from display import bitmap, check_browser
 import functools
 import http.server
 import json
@@ -24,12 +24,18 @@ chromium = shutil.which("chromium") or shutil.which("chromium-browser")
 if not chromium:
     raise RuntimeError("Chromium is required for this optional browser check")
 
-def login_display(page):
-    password = page.locator('#wp-luxtronik-password')
-    assert password.is_visible() and password.input_value() == ''
-    password.fill('123456')
-    page.get_by_role('button', name='Erneut verbinden', exact=True).click()
-    assert password.input_value() == ''
+def simulate_display(page):
+    page.evaluate('''image=>{
+        const previous=window.requestAction;
+        window.displayActions=[];
+        window.requestAction=(ident,value)=>{
+            if(ident!=='ControllerDisplay') return previous?.(ident,value);
+            const {action,id}=JSON.parse(value);
+            window.displayActions.push(action);
+            setTimeout(()=>window.handleMessage({type:'controllerDisplay',id,
+                ...(action==='screen'?{image,format:'xml'}:{sent:true})}),5);
+        };
+    }''',bitmap)
 
 
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
@@ -58,107 +64,6 @@ def assert_solar_pipe_clearance(path, minimum=8):
             assert dx*dx+dy*dy>=minimum*minimum,(a,b,'Solar pipes touch or cross')
 
 
-class LuxtronikFixture:
-    """Independent local peer for the protocol seen in the user's Lux.js."""
-
-    def __init__(self):
-        self.connections = []
-        self.commands = []
-        self.empty_updates = False
-        self.silent = False
-        self.remote_name = 'Fernsteuerung'
-        self.nested_display = False
-        self.alternate_remote = False
-        self.remote_locked = False
-        self.json_display = False
-        self.eev_values = ('34.8 %','100.0 %')
-        self.output_xml = None
-        self.information_xml = None
-        self.inline_outputs = False
-        self.additional_information = []
-        # Packed bytes cover vertical bits, row boundaries and the last pixel.
-        self.image = base64.b64encode(bytes([1] + [0] * 1278 + [128])).decode()
-
-    def connect(self, route):
-        index = len(self.connections) + 1
-        connection = {'route': route, 'closed': False, 'navigation': False,
-                      'display': False, 'menu': f'remote-{index}', 'lcd': f'lcd-{index}', 'commands':[]}
-        if self.json_display:
-            connection['menu']='0xc5b080';connection['lcd']='0xc540b8'
-        self.connections.append(connection)
-
-        def display_reply(xml):
-            if self.nested_display:
-                xml = re.sub(r'<(/?)(Navigation|Content|Values|item|name|value|img)(?=[ > /])',
-                             lambda match: '<' + match[1] + match[2].upper(), xml)
-            route.send(xml)
-
-        def receive(message):
-            self.commands.append(message)
-            connection['commands'].append(message)
-            if message == 'REFRESH':
-                if self.silent:
-                    return
-                if not connection['navigation']:
-                    connection['navigation'] = True
-                    if self.json_display:
-                        navigation=json.loads((repository/'tests/fixtures/websocket-json-navigation.json').read_text())
-                        navigation['items'][-1]['readOnly']=self.remote_locked
-                        route.send(json.dumps(navigation))
-                        return
-                    information = '<item id="info"><name>Informationen</name></item>'
-                    if self.inline_outputs:
-                        information = '<item id="info"><name>Informationen</name><item><name>Ausgänge</name><item id="inline-eev"><name>EEV Heizen</name><value>0.0 %</value></item></item></item>'
-                    legacy = '<item id="legacy"><name>Fernsteuerung</name></item>' if self.alternate_remote else ''
-                    lock = '<readOnly>1</readOnly>' if self.remote_locked else ''
-                    display_reply('<Navigation><item>' + information + legacy +
-                               f'<item id="{connection["menu"]}"><name>{self.remote_name}</name>{lock}</item>'
-                               '</item></Navigation>')
-                elif connection['display']:
-                    if self.json_display:
-                        route.send(json.dumps({'type':'values','items':[] if self.empty_updates else
-                            [{'id':connection['lcd'],'value':self.image}]}))
-                        return
-                    bitmap = f'<img>{self.image}</img>' if self.nested_display else self.image
-                    display_reply('<Values/>' if self.empty_updates else
-                               f'<Values><item id="{connection["lcd"]}"><value>{bitmap}</value></item></Values>')
-            elif message.startswith('GET;'):
-                if message=='GET;info':
-                    extra=''.join(f'<item id="{item["id"]}"><name>{item["name"]}</name></item>' for item in self.additional_information)
-                    route.send(self.information_xml if self.information_xml is not None else
-                        f'<Content id="info"><name>Informationen</name><item id="outputs-{index}"><name>Ausgänge</name></item>{extra}</Content>')
-                    return
-                if message==f'GET;outputs-{index}':
-                    route.send(self.output_xml if self.output_xml is not None else
-                        f'<Content id="outputs-{index}"><name>Ausgänge</name><item id="hup-{index}"><name>HUP</name><value>19.5 %</value></item>'
-                        f'<item id="eev-heat-{index}"><name>EEV Heizen</name><value>{self.eev_values[0]}</value></item>'
-                        f'<item id="eev-cool-{index}"><name>EEV Kühlen</name><value>{self.eev_values[1]}</value></item></Content>')
-                    return
-                for item in self.additional_information:
-                    if message=='GET;'+item['id']:
-                        route.send(item['xml'])
-                        return
-                if self.alternate_remote and message == 'GET;legacy':
-                    display_reply('<Content><name>Fernsteuerung</name></Content>')
-                    return
-                assert message == 'GET;' + connection['menu'], message
-                connection['display'] = True
-                if self.json_display:
-                    content=json.loads((repository/'tests/fixtures/websocket-json-content.json').read_text())
-                    content['remote']=self.image
-                    route.send(json.dumps(content))
-                    return
-                bitmap = f'<img>{self.image}</img>'
-                if self.nested_display:
-                    bitmap = f'<value><container>{bitmap}</container></value>'
-                display_reply('<Content><name>Fernsteuerung</name><item><name>Gerät</name>'
-                           f'<item id="{connection["lcd"]}"><name>LCD</name>{bitmap}'
-                           '</item></item></Content>')
-
-        route.on_message(receive)
-        route.on_close(lambda code, reason: connection.update(closed=True))
-
-
 with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
     subprocess.run(["php", str(repository / "tests/visualization.php")],
                    cwd=repository, check=True,
@@ -179,8 +84,6 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
             browser=p.chromium.launch(executable_path=chromium,headless=True,args=['--no-sandbox'])
             for width in [1200,390]:
                 page=browser.new_page(viewport={'width':width,'height':850})
-                luxtronik=LuxtronikFixture()
-                page.route_web_socket(re.compile(r'^ws://127\.0\.0\.1:8214/$'),luxtronik.connect)
                 page.add_init_script('''(() => {
                     const NativeWebSocket=window.WebSocket;
                     window.testSocketRequests=[];
@@ -307,9 +210,9 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
                 assert edges['card']>=edges['button']-1,edges
                 assert page.locator('#wp-card svg').evaluate('e=>e.viewBox.baseVal.width')<1570
                 page.evaluate('(p)=>window.handleMessage({type:"update",config:p.config,data:p.data,controls:p.controls})',payload)
-                # Only an intercepted local WebSocket and a local fallback page are used.
+                simulate_display(page)
                 assert not page.locator('#gSettings').is_visible()
-                assert not luxtronik.connections
+                assert not page.evaluate('window.displayActions.length')
                 web_payload=json.loads(json.dumps(payload))
                 web_url=f'http://127.0.0.1:{server.server_port}/luxtronik-test.html'
                 web_payload['config']['luxtronikWebInterfaceURL']=web_url
@@ -324,34 +227,22 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
                         x:texts.map(t=>Number(t.getAttribute('x'))), y:texts.map(t=>Number(t.getAttribute('y')))};
                 }''')
                 assert lux_layout['width']<=190 and lux_layout['x']==[18,18] and lux_layout['y']==[45,78],lux_layout
-                assert not luxtronik.connections
+                assert not page.evaluate('window.displayActions.length')
                 page.locator('#gSettings').dispatch_event('click')
-                login_display(page)
                 assert page.locator('#wp-luxtronik-dialog').is_visible()
                 page.wait_for_function('!document.querySelector("#wp-luxtronik-controls").disabled')
                 assert page.evaluate('document.activeElement.id')=='wp-luxtronik-display'
-                assert luxtronik.commands[:3]==['LOGIN;123456','REFRESH','GET;remote-1'],luxtronik.commands
-                assert page.evaluate('window.testSocketRequests[0]')=={'url':'ws://127.0.0.1:8214/','protocols':'Lux_WS'}
+                assert page.evaluate('window.displayActions')==['screen']
+                assert page.evaluate('window.testSocketRequests')==[]
                 pixels=page.locator('#wp-luxtronik-display').evaluate('''e=>{
                     const ctx=e.getContext('2d');
                     return [[0,0],[0,1],[159,63]].map(([x,y])=>Array.from(ctx.getImageData(x,y,1,1).data));
                 }''')
                 assert pixels==[[255,255,255,255],[0,0,255,255],[255,255,255,255]],pixels
-                assert not any(command.startswith('MOVE;') for command in luxtronik.commands)
-                before=len(luxtronik.commands)
-                page.get_by_role('button',name='Pfeil links',exact=True).click()
-                page.get_by_role('button',name='Pfeil rechts',exact=True).click()
-                page.locator('#wp-luxtronik-press').click()
-                page.locator('#wp-luxtronik-display').focus()
                 for key in ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Enter','Space']:
-                    page.keyboard.press(key)
-                page.locator('#wp-luxtronik-display').click()
-                page.locator('#wp-luxtronik-display').dispatch_event('wheel',{'deltaY':-100})
-                page.locator('#wp-luxtronik-display').dispatch_event('wheel',{'deltaY':100})
-                expected_moves=[1,0,2,6,1,6,0,6,1,6,0,6,2,6,2,6,2,6,1,0]
-                page.wait_for_timeout(50)
-                moves=[command for command in luxtronik.commands[before:] if command.startswith('MOVE;')]
-                assert moves==['MOVE;'+str(value) for value in expected_moves],moves
+                    page.locator('#wp-luxtronik-display').press(key)
+                    page.wait_for_selector('#wp-luxtronik-controls:not([disabled])')
+                assert page.evaluate("displayActions.filter(a=>a!=='screen')")==['left','right','left','right','enter','enter']
                 bounds=page.locator('#wp-luxtronik-dialog').bounding_box()
                 assert bounds['x']>=0 and bounds['x']+bounds['width']<=width,bounds
                 external=page.locator('#wp-luxtronik-external')
@@ -366,74 +257,15 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
                 page.locator('#wp-luxtronik-close').click()
                 assert not page.locator('#wp-luxtronik-dialog').is_visible()
                 page.wait_for_timeout(50)
-                assert luxtronik.connections[-1]['closed']
                 assert page.locator('#wp-luxtronik-controls').evaluate('e=>e.disabled')
                 for key in ['Enter','Space']:
                     page.locator('#gSettings').focus()
                     page.keyboard.press(key)
-                    login_display(page)
                     assert page.locator('#wp-luxtronik-dialog').is_visible()
                     page.wait_for_function('!document.querySelector("#wp-luxtronik-controls").disabled')
                     page.keyboard.press('Escape')
                     assert not page.locator('#wp-luxtronik-dialog').is_visible()
                     assert page.locator('#wp-luxtronik-controls').evaluate('e=>e.disabled')
-                # Dynamic menu IDs are resolved again on every new connection.
-                assert [command for command in luxtronik.commands if command.startswith('GET;')]==[
-                    'GET;remote-1','GET;remote-2','GET;remote-3']
-                page.locator('#gSettings').dispatch_event('click')
-                login_display(page)
-                page.wait_for_function('!document.querySelector("#wp-luxtronik-controls").disabled')
-                # Closing during a held Enter must release it before disconnecting.
-                page.locator('#wp-luxtronik-press').hover()
-                page.mouse.down()
-                page.keyboard.press('Escape')
-                page.mouse.up()
-                page.wait_for_timeout(50)
-                assert [command for command in luxtronik.commands if command.startswith('MOVE;')][-2:]==['MOVE;2','MOVE;6']
-                page.locator('#gSettings').dispatch_event('click')
-                login_display(page)
-                page.wait_for_function('!document.querySelector("#wp-luxtronik-controls").disabled')
-                # Corrupt LCD data disables controls and clears the previous screen.
-                luxtronik.connections[-1]['route'].send('<Values><item id="lcd-5"><value>bad!</value></item></Values>')
-                page.wait_for_function('document.querySelector("#wp-luxtronik-controls").disabled')
-                assert 'nicht gelesen' in page.locator('#wp-luxtronik-help').text_content()
-                assert page.locator('#wp-luxtronik-display').evaluate('e=>e.getContext("2d").getImageData(0,0,1,1).data[3]')==0
-                # A reconnect uses the current input, while protocol separators are rejected.
-                page.locator('#wp-luxtronik-password').fill('bad;password')
-                page.evaluate('(p)=>window.handleMessage({type:"update",config:p.config})',web_payload)
-                page.get_by_role('button',name='Erneut verbinden',exact=True).click()
-                page.wait_for_function('document.querySelector("#wp-luxtronik-help").textContent.includes("unzulässige")')
-                assert 'LOGIN;bad;password' not in luxtronik.commands
-                page.locator('#wp-luxtronik-password').fill('123456')
-                page.evaluate('(p)=>window.handleMessage({type:"update",config:p.config})',web_payload)
-                page.get_by_role('button',name='Erneut verbinden',exact=True).click()
-                page.wait_for_function('!document.querySelector("#wp-luxtronik-controls").disabled')
-                luxtronik.connections[-1]['route'].send('<Navigation><item id="info"><name>Informationen</name></item></Navigation>')
-                page.wait_for_function('document.querySelector("#wp-luxtronik-controls").disabled')
-                assert 'nicht angeboten' in page.locator('#wp-luxtronik-help').text_content()
-                page.locator('#wp-luxtronik-close').click()
-                # A server disconnect reconnects, resolves the new ID and replays no keys.
-                page.locator('#gSettings').dispatch_event('click')
-                login_display(page)
-                page.wait_for_function('!document.querySelector("#wp-luxtronik-controls").disabled')
-                connections_before=len(luxtronik.connections)
-                commands_before=len(luxtronik.commands)
-                luxtronik.connections[-1]['route'].close(code=1001,reason='Simulated idle disconnect')
-                page.wait_for_function('document.querySelector("#wp-luxtronik-controls").disabled')
-                assert 'Wiederverbindung' in page.locator('#wp-luxtronik-help').text_content()
-                page.wait_for_function('!document.querySelector("#wp-luxtronik-controls").disabled')
-                assert len(luxtronik.connections)==connections_before+1
-                assert 'GET;remote-'+str(connections_before+1) in luxtronik.commands[commands_before:]
-                assert not any(command.startswith('MOVE;') for command in luxtronik.commands[commands_before:])
-                # Closing while a retry is pending must cancel that retry and all polling.
-                luxtronik.connections[-1]['route'].close(code=1001,reason='Simulated second disconnect')
-                page.wait_for_function('document.querySelector("#wp-luxtronik-controls").disabled')
-                page.locator('#wp-luxtronik-close').click()
-                connections_before=len(luxtronik.connections)
-                commands_before=len(luxtronik.commands)
-                page.wait_for_timeout(1200)
-                assert len(luxtronik.connections)==connections_before
-                assert len(luxtronik.commands)==commands_before
                 page.evaluate('(p)=>window.handleMessage({type:"update",config:p.config})',payload)
                 assert not page.locator('#gSettings').is_visible()
                 # DHW shows the measured value; the setpoint remains in its top control only.
@@ -748,8 +580,8 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
                     page.evaluate('(p) => window.handleMessage({type:"update",data:p.data,controls:p.controls})',payload)
                     page.wait_for_timeout(250)  # Allow the theme transition to finish.
                     page.evaluate('(p)=>window.handleMessage({type:"update",config:p.config})',web_payload)
+                    simulate_display(page)
                     page.locator('#gSettings').dispatch_event('click')
-                    login_display(page)
                     page.wait_for_function('!document.querySelector("#wp-luxtronik-controls").disabled')
                     palette=page.locator('#wp-luxtronik-dialog').evaluate('e=>({background:getComputedStyle(e).backgroundColor,color:getComputedStyle(e).color})')
                     assert palette==({'background':'rgb(24, 34, 47)','color':'rgb(230, 237, 244)'} if theme=='dark'
@@ -1141,19 +973,16 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
 
             # A live switch to SHI/read-only must close an already connected device panel.
             readonly=browser.new_page()
-            readonly_peer=LuxtronikFixture()
-            readonly.route_web_socket(re.compile(r'^ws://127\.0\.0\.1:8214/$'),readonly_peer.connect)
             readonly.goto(f'http://127.0.0.1:{server.server_port}/configured.html')
             readonly.evaluate('(url)=>window.handleMessage({type:"update",config:{luxtronikWebInterfaceURL:url}})',web_url)
+            simulate_display(readonly)
             readonly.locator('#gSettings').dispatch_event('click')
-            login_display(readonly)
             readonly.wait_for_function('!document.querySelector("#wp-luxtronik-controls").disabled')
             readonly.evaluate('window.handleMessage({type:"update",config:{luxtronikWebInterfaceURL:""}})')
             assert not readonly.locator('#wp-luxtronik-dialog').is_visible()
             assert readonly.locator('#wp-luxtronik-controls').evaluate('e=>e.disabled')
             readonly.wait_for_timeout(100)
-            assert readonly_peer.connections[-1]['closed']
-            assert not any(command.startswith('MOVE;') for command in readonly_peer.commands)
+            assert readonly.evaluate('displayActions')==['screen']
             readonly.close()
 
             # Server-side WebSocket readings appear without any diagnostic click or browser socket.
@@ -1234,139 +1063,7 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
                 faults.close()
             print(json.dumps({'configuration_diagnostics_only':'PASS','fault_history_codes_and_text':'PASS','fault_text_escaping':'PASS'}))
 
-            # Exercise inactivity and retry limits without waiting for real timeouts.
-            liveness=browser.new_page()
-            liveness.clock.install()
-            peer=LuxtronikFixture()
-            liveness.route_web_socket(re.compile(r'^ws://127\.0\.0\.1:8214/$'),peer.connect)
-            liveness.goto(f'http://127.0.0.1:{server.server_port}/configured.html')
-            liveness.evaluate('(url)=>window.handleMessage({type:"update",config:{luxtronikWebInterfaceURL:url}})',web_url)
-            liveness.locator('#gSettings').dispatch_event('click')
-            login_display(liveness)
-            liveness.wait_for_function('!document.querySelector("#wp-luxtronik-controls").disabled')
-            peer.empty_updates=True
-            for _ in range(4):
-                liveness.clock.fast_forward(5000)
-                liveness.wait_for_timeout(50)
-                assert not liveness.locator('#wp-luxtronik-controls').evaluate('e=>e.disabled')
-                assert len(peer.connections)==1
-            peer.silent=True
-            liveness.clock.fast_forward(16000)
-            liveness.wait_for_function('document.querySelector("#wp-luxtronik-controls").disabled')
-            assert 'Wiederverbindung' in liveness.locator('#wp-luxtronik-help').text_content()
-            peer.silent=False
-            liveness.clock.fast_forward(1000)
-            liveness.wait_for_function('!document.querySelector("#wp-luxtronik-controls").disabled')
-            assert len(peer.connections)==2
-            for delay in [3000,10000]:
-                peer.connections[-1]['route'].close(code=1001,reason='Simulated repeated disconnect')
-                liveness.wait_for_function('document.querySelector("#wp-luxtronik-controls").disabled')
-                liveness.clock.fast_forward(delay+1)
-                liveness.wait_for_function('!document.querySelector("#wp-luxtronik-controls").disabled')
-            assert len(peer.connections)==4
-            peer.connections[-1]['route'].close(code=1001,reason='Retry limit check')
-            liveness.wait_for_function('document.querySelector("#wp-luxtronik-controls").disabled')
-            assert 'Bitte erneut verbinden' in liveness.locator('#wp-luxtronik-help').text_content()
-            liveness.clock.fast_forward(60000)
-            assert len(peer.connections)==4
-            assert not any(command.startswith('MOVE;') for command in peer.commands)
-            liveness.get_by_role('button',name='Erneut verbinden',exact=True).click()
-            liveness.wait_for_function('!document.querySelector("#wp-luxtronik-controls").disabled')
-            assert len(peer.connections)==5
-            peer.connections[-1]['route'].send('<Navigation><item id="locked"><name>Fernsteuerung</name><readOnly>1</readOnly></item></Navigation>')
-            liveness.wait_for_function('document.querySelector("#wp-luxtronik-controls").disabled')
-            assert 'nicht zur Bedienung freigegeben' in liveness.locator('#wp-luxtronik-help').text_content()
-            assert 'GET;locked' not in peer.commands
-            liveness.locator('#wp-luxtronik-close').click()
-            liveness.close()
-            print(json.dumps({'luxtronik':'PASS','idle_heartbeat':'PASS','reconnect_limit':'PASS'}))
-            # Compatibility variants are synthetic: no claim about a particular firmware's payload.
-            for name, nested, alternate, locked in [
-                ('Fernbedienung', True, False, False),
-                (' Remote   Control ', False, False, False),
-                ('Fernbedienung', True, True, False),
-                ('Fernbedienung', True, True, True),
-            ]:
-                remote_page=browser.new_page()
-                peer=LuxtronikFixture()
-                peer.remote_name=name;peer.nested_display=nested
-                peer.alternate_remote=alternate;peer.remote_locked=locked
-                remote_page.route_web_socket(re.compile(r'^ws://127\.0\.0\.1:8214/$'),peer.connect)
-                remote_page.goto(f'http://127.0.0.1:{server.server_port}/configured.html')
-                remote_page.evaluate('window.handleMessage({type:"update",config:{luxtronikWebInterfaceURL:"http://127.0.0.1/",luxtronikWebInterfacePaths:{xml:"/Webserver/index.html",json:"/"}}})')
-                remote_page.locator('#gSettings').dispatch_event('click')
-                login_display(remote_page)
-                if locked:
-                    remote_page.wait_for_function('document.querySelector("#wp-luxtronik-help").textContent.includes("nicht zur Bedienung freigegeben")')
-                    assert remote_page.locator('#wp-luxtronik-controls').evaluate('e=>e.disabled')
-                    assert 'GET;remote-1' not in peer.commands
-                else:
-                    remote_page.wait_for_function('!document.querySelector("#wp-luxtronik-controls").disabled')
-                    assert remote_page.locator('#wp-luxtronik-display').evaluate('e=>Array.from(e.getContext("2d").getImageData(0,0,1,1).data)')==[255,255,255,255]
-                    # Verify the update path too, using the opposite pixel value.
-                    peer.image=base64.b64encode(bytes(1280)).decode()
-                    remote_page.wait_for_function('document.querySelector("#wp-luxtronik-display").getContext("2d").getImageData(0,0,1,1).data[0]===0')
-                    if alternate:
-                        assert [c for c in peer.commands if c.startswith('GET;')]==['GET;legacy','GET;remote-1']
-                assert remote_page.locator('#wp-luxtronik-external').get_attribute('href')=='http://127.0.0.1/Webserver/index.html'
-                assert not any(c.startswith('MOVE;') for c in peer.commands)
-                remote_page.close()
-            print(json.dumps({'luxtronik':'PASS','menu_and_xml_variants':'PASS','advertised_fallback':'PASS','locked_fallback':'PASS'}))
-            # Captured JSON navigation and Content.remote envelope, with deterministic LCD pixels.
-            for locked in [False,True]:
-                remote_page=browser.new_page()
-                peer=LuxtronikFixture();peer.json_display=True;peer.remote_locked=locked
-                remote_page.route_web_socket(re.compile(r'^ws://127\.0\.0\.1:8214/$'),peer.connect)
-                remote_page.goto(f'http://127.0.0.1:{server.server_port}/configured.html')
-                remote_page.evaluate('window.handleMessage({type:"update",config:{luxtronikWebInterfaceURL:"http://127.0.0.1/Webserver/index.html",luxtronikWebInterfacePaths:{xml:"/Webserver/index.html",json:"/"}}})')
-                remote_page.locator('#gSettings').dispatch_event('click')
-                login_display(remote_page)
-                if locked:
-                    remote_page.wait_for_function('document.querySelector("#wp-luxtronik-help").textContent.includes("nicht zur Bedienung freigegeben")')
-                    assert not any(c.startswith('GET;') for c in peer.commands)
-                else:
-                    remote_page.wait_for_function('!document.querySelector("#wp-luxtronik-controls").disabled')
-                    assert [c for c in peer.commands if c.startswith('GET;')]==['GET;0xc5b080']
-                    assert remote_page.locator('#wp-luxtronik-display').evaluate('e=>Array.from(e.getContext("2d").getImageData(0,0,1,1).data)')==[255,255,255,255]
-                    peer.image=base64.b64encode(bytes(1280)).decode()
-                    remote_page.wait_for_function('document.querySelector("#wp-luxtronik-display").getContext("2d").getImageData(0,0,1,1).data[0]===0')
-                    # A subsequent JSON lock must also disable an already running display.
-                    peer.connections[-1]['route'].send(json.dumps({'type':'Navigation','items':[
-                        {'id':'0xc5b080','name':'Fernsteuerung','readOnly':True}]}))
-                    remote_page.wait_for_function('document.querySelector("#wp-luxtronik-controls").disabled')
-                    assert 'nicht zur Bedienung freigegeben' in remote_page.locator('#wp-luxtronik-help').text_content()
-                assert remote_page.locator('#wp-luxtronik-external').get_attribute('href')=='http://127.0.0.1/'
-                assert not any(c.startswith('MOVE;') for c in peer.commands)
-                remote_page.close()
-            print(json.dumps({'luxtronik_json':'PASS','captured_navigation':'PASS','remote_bitmap':'PASS','values':'PASS','boolean_lock':'PASS'}))
-            # HTTPS Symcon must offer a separate tab instead of a blocked ws connection.
-            secure=browser.new_page()
-            secure.route('https://symcon.test/**', lambda route: route.fulfill(
-                content_type='application/javascript' if route.request.url.endswith('/icons.js') else 'text/html',
-                body='' if route.request.url.endswith('/icons.js') else Path(artifacts,'configured.html').read_text()))
-            secure.goto('https://symcon.test/configured.html')
-            secure.evaluate('(url)=>window.handleMessage({type:"update",config:{luxtronikWebInterfaceURL:url}})',web_url)
-            secure.locator('#gSettings').dispatch_event('click')
-            assert secure.locator('#wp-luxtronik-dialog').is_visible()
-            assert secure.locator('#wp-luxtronik-controls').evaluate('e=>e.disabled')
-            assert 'HTTP' in secure.locator('#wp-luxtronik-help').text_content()
-            assert secure.locator('#wp-luxtronik-external').get_attribute('href')==web_url
-            # SDK content can also be embedded through about:srcdoc in an HTTPS page.
-            secure.evaluate('''(html)=>{
-                document.body.replaceChildren();
-                const frame=document.createElement('iframe');
-                frame.id='sdk';
-                frame.srcdoc=html;
-                document.body.append(frame);
-            }''',Path(artifacts,'configured.html').read_text())
-            sdk=secure.frame_locator('#sdk')
-            sdk.locator('#wp-card svg').wait_for(state='attached')
-            sdk.locator('body').evaluate('(body,url)=>window.handleMessage({type:"update",config:{luxtronikWebInterfaceURL:url}})',web_url)
-            sdk.locator('#gSettings').dispatch_event('click')
-            assert sdk.locator('#wp-luxtronik-dialog').is_visible()
-            assert sdk.locator('#wp-luxtronik-controls').evaluate('e=>e.disabled')
-            assert 'HTTP' in sdk.locator('#wp-luxtronik-help').text_content()
-            secure.close()
+            check_browser(browser,Path(artifacts,'configured.html').read_text(encoding='utf8'))
             browser.close()
     finally:
         server.shutdown()
