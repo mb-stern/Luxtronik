@@ -54,9 +54,12 @@ Symcon meldet sich mit dem hinterlegten Webinterface-Passwort an. Der Browser
 Passwort und die Rohantworten des Reglers gelangen nicht in die Kachel.
 Die Verbindung von Symcon zum Regler auf Port 8214 ist unverschlüsselt.
 
-Bei sichtbarem Dialog fordert die Kachel 1,5 Sekunden nach jedem Bild das nächste
-an. Jede Abfrage und jede Bedienung verwendet eine kurze eigene Verbindung
-(maximal 3,5 Sekunden). Symcon prüft die Menüfreigabe vor jedem Tastendruck.
+Pro Instanz hält Symcon eine Displayverbindung offen. Die Kachel fordert alle
+1,5 Sekunden und nach jedem Tastendruck das aktuelle Bild an. Anmeldung und
+Menüaufruf erfolgen einmal beim Öffnen. Symcon verarbeitet weitere Tastendrücke
+und Bildänderungen innerhalb derselben Sitzung. Ohne weitere Anfragen endet
+die Sitzung nach sechs Sekunden. Eine zweite Kachel kann währenddessen keine
+Tasten in der laufenden Sitzung auslösen.
 Nach einem Verbindungsfehler versucht die Kachel höchstens dreimal, ein neues
 Bild zu laden. Sie wiederholt keine Tastendrücke. Beim Schliessen endet die Abfrage.
 

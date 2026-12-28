@@ -275,7 +275,8 @@ Modul das Format der nächsten gültigen WebSocket-Navigationsantwort.
 
 XML-Nachrichten älterer Firmware und JSON-Nachrichten neuerer Firmware werden
 automatisch unterschieden. Bei JSON wird die LCD-Bitmap aus `Content.remote`
-gelesen. Jedes neue Bild stammt aus einer eigenen Abfrage.
+gelesen. Danach aktualisieren XML- oder JSON-Nachrichten vom Typ `Values` das Bild
+über die Displaykennung innerhalb derselben Verbindung.
 Die JSON-Navigationsflags `readOnly: false` und `readOnly: true` werden als
 Freigabe beziehungsweise Sperre behandelt. Die serverseitige WebSocket-Abfrage
 und deren Diagnose unterstützen ebenfalls beide Nachrichtenformen.

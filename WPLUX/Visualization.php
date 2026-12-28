@@ -2505,7 +2505,9 @@ window.SymconHeatPump = {
         // Browser sessions authenticate independently. Never include Symcon credentials in tile data.
         const luxtronikHelp = document.getElementById('wp-luxtronik-help');
         const luxtronikControls = document.getElementById('wp-luxtronik-controls');
+        let displaySession = null;
         let displayRequest = null;
+        const displayID = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2,'0')).join('');
         let displayTimer = null;
         let displayRetries = 0;
         let displayQueuedKey = null;
@@ -2529,7 +2531,12 @@ window.SymconHeatPump = {
         };
         const stopLuxtronik = () => {
             clearTimeout(displayTimer);
-            displayRequest = displayQueuedKey = pressedAt = null;
+            const session = displaySession;
+            displaySession = displayRequest = displayQueuedKey = pressedAt = null;
+            if (session) {
+                try { requestAction('ControllerDisplay', JSON.stringify({id: displayID(), session, action:'close'})); }
+                catch (_) { /* Server expires abandoned sessions. */ }
+            }
             luxtronikReady = false;
             luxtronikControls.disabled = true;
             luxtronikCanvas.getContext('2d').clearRect(0, 0, 160, 64);
@@ -2543,21 +2550,22 @@ window.SymconHeatPump = {
                 busy: 'Die Verbindung zum Regler ist belegt.',
                 connection: 'Verbindung fehlgeschlagen. Regler und Webinterface-Passwort in Symcon prüfen.'
             };
-            const keyPending = displayRequest && displayRequest.action !== 'screen';
+            const keyPending = displayRequest && !['open','screen'].includes(displayRequest.action);
             stopLuxtronik();
             luxtronikHelp.textContent = (messages[error] || messages.connection)
                 + (keyPending ? ' Tastendruck nicht bestätigt.' : '');
             if (['busy','connection'].includes(error) && displayRetries < 3 && !document.hidden) {
                 const delay = [1000, 3000, 10000][displayRetries++];
                 luxtronikHelp.textContent += ' Wiederverbindung …';
-                displayTimer = setTimeout(() => requestDisplay('screen'), delay);
+                displayTimer = setTimeout(() => requestDisplay('open'), delay);
             }
         };
         const requestDisplay = action => {
             if (!luxtronikDialog.open || document.hidden || displayRequest) return;
             clearTimeout(displayTimer);
-            const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2,'0')).join('');
-            displayRequest = {id, action};
+            if (action === 'open') displaySession = displayID();
+            if (!displaySession) return;
+            displayRequest = {id: displayID(), session: displaySession, action};
             displayTimer = setTimeout(() => displayFailure('connection'), 6500);
             try {
                 requestAction('ControllerDisplay', JSON.stringify(displayRequest));
@@ -2567,13 +2575,7 @@ window.SymconHeatPump = {
             if (!displayRequest || data.id !== displayRequest.id || !luxtronikDialog.open) return;
             clearTimeout(displayTimer);
             if (data.error) { displayFailure(data.error); return; }
-            const action = displayRequest.action;
             displayRequest = null;
-            if (action !== 'screen') {
-                if (!data.sent) { displayFailure('connection'); return; }
-                displayTimer = setTimeout(() => requestDisplay('screen'), 160);
-                return;
-            }
             try {
                 drawLuxtronikDisplay(data.image);
             } catch (_) { displayFailure('image'); return; }
@@ -2600,7 +2602,7 @@ window.SymconHeatPump = {
             displayRetries = 0;
             updateLuxtronikExternalLink();
             luxtronikHelp.textContent = 'Reglerdisplay wird über Symcon geladen …';
-            requestDisplay('screen');
+            requestDisplay('open');
         };
         // Same 160 x 64, vertically packed monochrome LCD format as Lux.js.
         const drawLuxtronikDisplay = (encoded) => {

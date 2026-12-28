@@ -33,7 +33,7 @@ def simulate_display(page):
             const {action,id}=JSON.parse(value);
             window.displayActions.push(action);
             setTimeout(()=>window.handleMessage({type:'controllerDisplay',id,
-                ...(action==='screen'?{image,format:'xml'}:{sent:true})}),5);
+                image,format:'xml'}),5);
         };
     }''',bitmap)
 
@@ -232,7 +232,7 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
                 assert page.locator('#wp-luxtronik-dialog').is_visible()
                 page.wait_for_function('!document.querySelector("#wp-luxtronik-controls").disabled')
                 assert page.evaluate('document.activeElement.id')=='wp-luxtronik-display'
-                assert page.evaluate('window.displayActions')==['screen']
+                assert page.evaluate('window.displayActions')==['open']
                 assert page.evaluate('window.testSocketRequests')==[]
                 pixels=page.locator('#wp-luxtronik-display').evaluate('''e=>{
                     const ctx=e.getContext('2d');
@@ -242,7 +242,7 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
                 for key in ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Enter','Space']:
                     page.locator('#wp-luxtronik-display').press(key)
                     page.wait_for_selector('#wp-luxtronik-controls:not([disabled])')
-                assert page.evaluate("displayActions.filter(a=>a!=='screen')")==['left','right','left','right','enter','enter']
+                assert page.evaluate("displayActions.filter(a=>!['screen','open','close'].includes(a))")==['left','right','left','right','enter','enter']
                 bounds=page.locator('#wp-luxtronik-dialog').bounding_box()
                 assert bounds['x']>=0 and bounds['x']+bounds['width']<=width,bounds
                 external=page.locator('#wp-luxtronik-external')
@@ -982,7 +982,7 @@ with tempfile.TemporaryDirectory(prefix="wp-browser-") as artifacts:
             assert not readonly.locator('#wp-luxtronik-dialog').is_visible()
             assert readonly.locator('#wp-luxtronik-controls').evaluate('e=>e.disabled')
             readonly.wait_for_timeout(100)
-            assert readonly.evaluate('displayActions')==['screen']
+            assert readonly.evaluate('displayActions')==['open','close']
             readonly.close()
 
             # Server-side WebSocket readings appear without any diagnostic click or browser socket.

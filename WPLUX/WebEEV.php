@@ -145,64 +145,90 @@ final class LuxtronikWebEEVClient
         $this->buffer = '';
     }
 
-    /** One bounded request. Only a menu advertised by this login can receive a key. */
-    public function display(string $password, string $action): array
+    private string $lcdID = '';
+    private string $lcdImage = '';
+
+    public function openDisplay(string $password): array
     {
-        if (!in_array($action, ['screen','left','right','enter','hold'], true)) {
-            throw new InvalidArgumentException('Ungültige Displayaktion.');
-        }
-        try {
-            $navigation = $this->login($password);
-            $menus = [];
-            foreach ($navigation->getElementsByTagName('*') as $item) {
-                if (strtolower($item->localName) !== 'item') continue;
-                $id = $item->getAttribute('id');
-                if (!preg_match('/^[^\x00-\x20;]{1,128}$/D', $id)) continue;
-                $name = '';
-                $locked = false;
-                foreach ($item->childNodes as $child) {
-                    if (!$child instanceof DOMElement) continue;
-                    if (strtolower($child->localName) === 'name') $name = $this->key($child->textContent);
-                    if (strtolower($child->localName) === 'readonly' && trim($child->textContent) !== '') $locked = true;
-                }
-                if (!in_array($name, ['fernsteuerung','fernbedienung','remotecontrol','remotedisplay'], true)) continue;
-                if ($locked) return ['error'=>'locked'];
-                if (count($menus) < 8) $menus[$id] = true;
+        $navigation = $this->login($password);
+        $menus = [];
+        foreach ($navigation->getElementsByTagName('*') as $item) {
+            if (strtolower($item->localName) !== 'item') continue;
+            $id = $item->getAttribute('id');
+            if (!preg_match('/^[^\x00-\x20;]{1,128}$/D', $id)) continue;
+            $name = '';
+            $locked = false;
+            foreach ($item->childNodes as $child) {
+                if (!$child instanceof DOMElement) continue;
+                if (strtolower($child->localName) === 'name') $name = $this->key($child->textContent);
+                if (strtolower($child->localName) === 'readonly' && trim($child->textContent) !== '') $locked = true;
             }
-            foreach ($menus as $id => $_) {
-                $this->frame(1, 'GET;'.$id);
-                $content = $this->document('Content', true);
-                $root = $content->documentElement;
-                foreach ($content->getElementsByTagName('*') as $node) {
-                    if (strtolower($node->localName) === 'readonly' && trim($node->textContent) !== '') return ['error'=>'locked'];
-                }
-                foreach ($content->getElementsByTagName('*') as $image) {
-                    if (strtolower($image->localName) !== 'img') continue;
-                    $parent = $image->parentNode;
-                    while ($parent instanceof DOMElement && $parent !== $root && strtolower($parent->localName) !== 'item') {
-                        $parent = $parent->parentNode;
-                    }
-                    if (!$parent instanceof DOMElement || !preg_match('/^[^\x00-\x20;]{1,128}$/D', $parent->getAttribute('id'))) continue;
-                    $bytes = base64_decode(trim($image->textContent), true);
-                    if ($bytes === false || strlen($bytes) !== 1280) continue;
-                    if ($action === 'screen') return ['image'=>base64_encode($bytes), 'format'=>$this->snapshot['format']];
-                    if ($action === 'left' || $action === 'right') {
-                        $this->frame(1, $action === 'left' ? 'MOVE;1' : 'MOVE;0');
-                    } else {
-                        // Press and release on the same socket even if the browser disappears.
-                        $delay = $action === 'hold' ? 1000000 : 100000;
-                        if ($this->deadline - microtime(true) < $delay / 1000000 + 0.25) throw new RuntimeException('Display timeout');
-                        $this->frame(1, 'MOVE;2');
-                        try { usleep($delay); } finally { $this->frame(1, 'MOVE;6'); }
-                    }
-                    // The fetched frame predates the key. Request a new picture separately.
-                    return ['sent'=>true];
-                }
-            }
-            return ['error'=>$menus ? 'image' : 'missing'];
-        } finally {
-            $this->disconnect();
+            if (!in_array($name, ['fernsteuerung','fernbedienung','remotecontrol','remotedisplay'], true)) continue;
+            if ($locked) return ['error'=>'locked'];
+            if (count($menus) < 8) $menus[$id] = true;
         }
+        foreach ($menus as $id => $_) {
+            $this->frame(1, 'GET;'.$id);
+            $content = $this->document('Content', true);
+            $root = $content->documentElement;
+            foreach ($content->getElementsByTagName('*') as $node) {
+                if (strtolower($node->localName) === 'readonly' && trim($node->textContent) !== '') return ['error'=>'locked'];
+            }
+            foreach ($content->getElementsByTagName('*') as $image) {
+                if (strtolower($image->localName) !== 'img') continue;
+                $parent = $image->parentNode;
+                while ($parent instanceof DOMElement && $parent !== $root && strtolower($parent->localName) !== 'item') {
+                    $parent = $parent->parentNode;
+                }
+                if (!$parent instanceof DOMElement || !preg_match('/^[^\x00-\x20;]{1,128}$/D', $parent->getAttribute('id'))) continue;
+                $bytes = base64_decode(trim($image->textContent), true);
+                if ($bytes === false || strlen($bytes) !== 1280) continue;
+                $this->lcdID = $parent->getAttribute('id');
+                $this->lcdImage = base64_encode($bytes);
+                return ['image'=>$this->lcdImage, 'format'=>$this->snapshot['format']];
+            }
+        }
+        return ['error'=>$menus ? 'image' : 'missing'];
+    }
+
+    public function closeDisplay(): void
+    {
+        $this->lcdID = $this->lcdImage = '';
+        $this->disconnect();
+    }
+
+    public function refreshDisplay(string $action): array
+    {
+        if ($this->lcdID === '' || !in_array($action, ['screen','left','right','enter','hold'], true)) {
+            throw new RuntimeException('Keine gültige Displayaktion.');
+        }
+        $this->deadline = microtime(true) + $this->timeoutMs / 1000;
+        if ($action === 'left' || $action === 'right') {
+            $this->frame(1, $action === 'left' ? 'MOVE;1' : 'MOVE;0');
+        } elseif ($action === 'enter' || $action === 'hold') {
+            $this->frame(1, 'MOVE;2');
+            try { usleep($action === 'hold' ? 1000000 : 100000); }
+            finally { $this->frame(1, 'MOVE;6'); }
+        }
+        if ($action !== 'screen') usleep(120000);
+        $this->frame(1, 'REFRESH');
+        $values = $this->document('Values', true);
+        foreach ($values->getElementsByTagName('*') as $node) {
+            if (strtolower($node->localName) === 'readonly' && trim($node->textContent) !== '') return ['error'=>'locked'];
+        }
+        // Values contains only changed entries. Keep the last frame for an empty delta.
+        foreach ($values->getElementsByTagName('*') as $item) {
+            if (strtolower($item->localName) !== 'item' || $item->getAttribute('id') !== $this->lcdID) continue;
+            foreach ($item->getElementsByTagName('*') as $field) {
+                if (!in_array(strtolower($field->localName), ['value','img'], true)) continue;
+                $bytes = base64_decode(trim($field->textContent), true);
+                if ($bytes === false || strlen($bytes) !== 1280) return ['error'=>'image'];
+                $this->lcdImage = base64_encode($bytes);
+                break;
+            }
+            break;
+        }
+        return ['image'=>$this->lcdImage, 'format'=>$this->snapshot['format']];
     }
 
     private function child(DOMElement $node,string $name): ?DOMElement
@@ -570,33 +596,106 @@ trait LuxtronikWebEEV
         return new LuxtronikWebEEVClient($this->ReadPropertyString('IPAddress'),8214,$TimeoutMs);
     }
 
+    private function DisplayReply(string $id, array $reply): void
+    {
+        $this->UpdateVisualizationValue(json_encode(['type'=>'controllerDisplay','id'=>$id] + $reply, JSON_THROW_ON_ERROR));
+    }
+
     private function HandleDisplayAction(mixed $value): void
     {
         if (!is_string($value) || strlen($value) > 256) return;
         $request = json_decode($value, true, 4);
-        if (!is_array($request) || count($request) !== 2 || !is_string($request['id'] ?? null)
-            || !preg_match('/^[a-f0-9]{32}$/D', $request['id'])
-            || !in_array($request['action'] ?? null, ['screen','left','right','enter','hold'], true)) return;
+        if (!is_array($request) || count($request) !== 3) return;
+        foreach (['id','session'] as $key) {
+            if (!is_string($request[$key] ?? null) || !preg_match('/^[a-f0-9]{32}$/D', $request[$key])) return;
+        }
+        $action = $request['action'] ?? null;
+        if (!in_array($action, ['open','screen','left','right','enter','hold','close'], true)) return;
+        $id = $request['id'];
+        $session = $request['session'];
+        $lock = 'WPLUX.DisplayRequest.'.$this->InstanceID;
+        if (!IPS_SemaphoreEnter($lock, 100)) return;
+        try {
+            $current = json_decode($this->GetBuffer('DisplayRequest'), true);
+            $same = ($current['session'] ?? '') === $session;
+            if ($action === 'close') {
+                if ($same) $this->SetBuffer('DisplayRequest', '');
+                return;
+            }
+            if (!$this->ReadPropertyBoolean('InstanceStatus') || !$this->DeviceAddressConfigured()
+                || $this->InvalidSelectionProperty() !== null || $this->InterfaceSupport('websocket') === false) {
+                $this->DisplayReply($id, ['error'=>'disabled']);
+                return;
+            }
+            $alive = ($current['until'] ?? 0) > microtime(true);
+            if ($action === 'open' && $alive) {
+                $this->DisplayReply($id, ['error'=>'busy']);
+                return;
+            }
+            if ($action !== 'open' && (!$same || !$alive)) {
+                $this->DisplayReply($id, ['error'=>'connection']);
+                return;
+            }
+            // One outstanding request per dialog. Never start another login to replay a key.
+            $request['until'] = microtime(true) + 6;
+            $this->SetBuffer('DisplayRequest', json_encode($request, JSON_THROW_ON_ERROR));
+            if ($action === 'open' && !IPS_RunScriptText('WPLUX_RunDisplaySession('.$this->InstanceID.');')) {
+                $this->SetBuffer('DisplayRequest', '');
+                $this->DisplayReply($id, ['error'=>'connection']);
+            }
+        } finally {
+            IPS_SemaphoreLeave($lock);
+        }
+    }
 
-        $reply = ['error'=>'disabled'];
-        if ($this->ReadPropertyBoolean('InstanceStatus') && $this->DeviceAddressConfigured()
-            && $this->InvalidSelectionProperty() === null && $this->InterfaceSupport('websocket') !== false) {
-            $lock = 'WPLUX.WebEEV.'.$this->InstanceID;
-            $reply = ['error'=>'busy'];
-            if (IPS_SemaphoreEnter($lock, 350)) {
+    /** A single background script owns the socket until the dialog closes or stops polling. */
+    public function RunDisplaySession(): void
+    {
+        $lock = 'WPLUX.DisplaySession.'.$this->InstanceID;
+        if (!IPS_SemaphoreEnter($lock, 500)) return;
+        try {
+            $this->RunWithInstanceInterface(fn() => $this->ServeDisplay());
+        } finally {
+            IPS_SemaphoreLeave($lock);
+        }
+    }
+
+    private function ServeDisplay(): void
+    {
+        $request = json_decode($this->GetBuffer('DisplayRequest'), true);
+        if (($request['action'] ?? '') !== 'open' || $request['until'] <= microtime(true)) return;
+        $session = $request['session'];
+        $source = $this->WebEEVSourceKey();
+        $client = $this->NewWebEEVClient(3500);
+        $last = null;
+        try {
+            while (true) {
+                $request = json_decode($this->GetBuffer('DisplayRequest'), true);
+                if (($request['session'] ?? '') !== $session || $request['until'] <= microtime(true)) return;
+                if ($request['id'] === $last) {
+                    usleep(50000);
+                    continue;
+                }
+                $last = $request['id'];
+                if (!$this->ReadPropertyBoolean('InstanceStatus') || $source !== $this->WebEEVSourceKey()) {
+                    $this->DisplayReply($last, ['error'=>'disabled']);
+                    return;
+                }
                 try {
-                    $reply = $this->NewWebEEVClient(3500)->display($this->ReadPropertyString('WebSocketPassword'), $request['action']);
+                    $reply = $request['action'] === 'open'
+                        ? $client->openDisplay($this->ReadPropertyString('WebSocketPassword'))
+                        : $client->refreshDisplay($request['action']);
                 } catch (LuxtronikInstanceUnavailable $error) {
                     throw $error;
                 } catch (Throwable $error) {
-                    // Never pass device replies, socket details or credentials to the tile.
                     $reply = ['error'=>'connection'];
-                } finally {
-                    IPS_SemaphoreLeave($lock);
                 }
+                $this->DisplayReply($last, $reply);
+                if (isset($reply['error'])) return;
             }
+        } finally {
+            $client->closeDisplay();
         }
-        $this->UpdateVisualizationValue(json_encode(['type'=>'controllerDisplay','id'=>$request['id']] + $reply, JSON_THROW_ON_ERROR));
     }
 
     private function WebEEVCache(): array
