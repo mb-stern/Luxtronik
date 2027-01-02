@@ -346,8 +346,8 @@ unverändert. Bei breiteren Ansichten erscheinen die Bauteilnamen wieder.
 
 Rechts neben COP und JAZ steht ein Symbol für den Störungsstatus. ✓ bedeutet OK,
 ⚠ eine aktive Störung und — einen fehlenden Status. Der Tooltip nennt den Zustand.
-Der Status nutzt die aktuelle SHI-Fehlernummer aus Register 10201, wenn das Modul
-sie bereits liest. Alternativ wertet es den Java-Hauptmenüstatus aus ID 117 aus.
+Der Status verwendet zuerst die Java-Anzeige (ID 117). Fehlt sie, kann eine
+bestätigte Modbus-Schnittstelle die aktuelle Fehlernummer aus Register 10201 liefern.
 Ein Klick öffnet die Meldungen der Wärmepumpe mit der aktuellen Fehlernummer,
 soweit sie verfügbar ist. Der Fehlerspeicher zeigt Datum, Fehlercode und
 Meldungstext aus WebSocket oder Java. Darunter stehen die Abschaltungen aus

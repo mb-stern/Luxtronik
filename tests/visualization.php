@@ -35,7 +35,8 @@ $tests['active fault status and shutdown history use current controller data'] =
     check(invoke($module, 'GetCurrentFaultData') === ['active' => true, 'code' => 718], 'Active Java fault did not identify the correct code');
     $source = invoke($module, 'VisualizationSourceKey');
     $module->buffers['SHICache'] = json_encode(['source' => $source, 'stale' => false, 'points' => ['input:10201' => ['value' => 0]]]);
-    check(invoke($module, 'GetCurrentFaultData') === ['active' => false, 'code' => null], 'Current Modbus error number did not override the Java display');
+    check(invoke($module, 'GetCurrentFaultData') === ['active' => true, 'code' => 718], 'Optional Modbus variable overrode the Java display');
+    invoke($module, 'StoreVisualizationPoints', []);
     $module->buffers['SHICache'] = json_encode(['source' => $source, 'stale' => false, 'points' => ['input:10201' => ['value' => 711]]]);
     check(invoke($module, 'GetCurrentFaultData') === ['active' => true, 'code' => 711], 'Modbus fault code was replaced by history');
     $module->buffers['SHICache'] = json_encode(['source' => $source, 'stale' => true, 'points' => ['input:10201' => ['value' => 0]]]);

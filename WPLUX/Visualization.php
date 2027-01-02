@@ -1027,7 +1027,7 @@ HTML;
             ];
         }
 
-        $currentValue = GetValue($variableId);
+        $currentValue = $this->GetVisualizationPointData($property)['value'] ?? GetValue($variableId);
         $options = [];
         $offValues = [];
 
@@ -4738,11 +4738,6 @@ SYMC0N_HEATPUMP_JAVASCRIPT;
         $unknown = ['active' => null, 'code' => null];
         if (!$this->ReadPropertyBoolean('InstanceStatus')) return $unknown;
 
-        $code = $this->GetSHIVisualizationPoint('SHI_Fehlernummer')['value'] ?? null;
-        if (is_int($code) && $code >= 0) {
-            return ['active' => $code > 0, 'code' => $code > 0 ? $code : null];
-        }
-
         // The Java main menu shows error slot 0 only in its active fault state.
         $status = $this->GetCachedVisualizationPoint('Status_Zeile_1')['value'] ?? null;
         if ($status === 3) {
@@ -4752,6 +4747,11 @@ SYMC0N_HEATPUMP_JAVASCRIPT;
         if (is_int($status) && isset(self::PROFILE_DEFAULTS['WPLUX.Men1']['Labels'][$status])) {
             return ['active' => false, 'code' => null];
         }
+        $code = $this->GetSHIVisualizationPoint('SHI_Fehlernummer')['value'] ?? null;
+        if (is_int($code) && $code >= 0) {
+            return ['active' => $code > 0, 'code' => $code > 0 ? $code : null];
+        }
+
         return $unknown;
     }
 

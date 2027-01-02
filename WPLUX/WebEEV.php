@@ -726,23 +726,12 @@ trait LuxtronikWebEEV
         return ($inventory['source']??'')===$this->WebEEVSourceKey()?$inventory:[];
     }
 
-    /** Availability is based on the complete Java frame, not only values retained for the graphic. */
-    private function WebPrimaryHasValue(array $definition): bool
-    {
-        $id=$this->MeasurementIDForIdent($definition['ident']);
-        return $id!==null && !$this->ShouldReadMeasurement($id,'websocket');
-    }
-
-    /** Only requested objects and graphic readings that the preferred source cannot supply. */
     private function WebRequestedDefinitions(): array
     {
         $needed=$this->RequiredMeasurements();
-        $needed[400001]=true;
-        $needed[400002]=true;
-        $needed[400020]=true;
         $requested=[];
         foreach($this->WebDefinitions() as $id=>$definition)
-            if(isset($needed[$id]) && !$this->WebPrimaryHasValue($definition)) $requested[$definition['ident']]=$definition;
+            if(isset($needed[$id]) && $this->ShouldReadMeasurement($id,'websocket',$needed[$id])) $requested[$definition['ident']]=$definition;
         return $requested;
     }
 
@@ -908,10 +897,10 @@ trait LuxtronikWebEEV
     }
 
     /** Current source, not protocol capability or an old object value. */
-    private function CurrentPointSource(int $id): string
+    private function CurrentPointSource(int $id, bool $published = true): string
     {
         if(!$this->ReadPropertyBoolean('InstanceStatus')) return 'Instanz deaktiviert';
-        $reading=$this->MeasurementReading($id);
+        $reading=$published ? $this->MeasurementReading($id) : $this->InternalReading($id);
         if($reading!==null) return $reading['source']==='Modbus'?'Modbus/SHI':$reading['source'];
         // The complete Java frame can include unselected fields that are not retained in the live cache.
         $ident=$this->MeasurementIdent($id);
@@ -962,7 +951,7 @@ trait LuxtronikWebEEV
                 'enabled'=>$saved[$id]??false,'id'=>$id,'name'=>$point['label'],'interface'=>'WebSocket'];
             foreach($element['values'] as &$row) {
                 $row['preferredSource']=$this->MeasurementSourceOrder((int)$row['id'])[0]??$this->ReadPropertyString('MeasurementBulkSource');
-                $row['source']=$this->CurrentPointSource((int)$row['id']);
+                $row['source']=$this->CurrentPointSource((int)$row['id'], !empty($row['enabled']));
             }
             unset($row);
         }

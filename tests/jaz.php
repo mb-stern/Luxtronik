@@ -79,12 +79,12 @@ $mb->properties['IDListe'] = '[{"id":110312,"enabled":false,"preferredSource":"m
 foreach ([100, 110] as $counter) {
     $mb->buffers['SHICache'] = json_encode(['source'=>invoke($mb, 'VisualizationSourceKey'),
         'points'=>['input:10312'=>['value'=>$counter-10],'input:10314'=>['value'=>10]], 'updatedAt'=>time()]);
-    jazSample($mb, 500, 3*$counter, 50);
+    jazSample($mb, 2*$counter, 3*$counter, 50);
 }
-check(GetValue($mb->GetIDForIdent('jazfaktor')) == 3, 'Selected Modbus measurement ignored');
+check(GetValue($mb->GetIDForIdent('jazfaktor')) == 1.5, 'Disabled Modbus preference displaced WebSocket');
 $form = json_decode($mb->GetConfigurationForm(), true, 512, JSON_THROW_ON_ERROR);
 check(str_contains(json_encode($form), 'noch kein volles Jahr'), 'Period absent from form');
-echo "PASS selected Modbus source and period in form\n";
+echo "PASS independent WebSocket source and period in form\n";
 
 $year = (int)date('Y');
 $annual = new Luxtronik();
@@ -182,7 +182,7 @@ foreach (['legacy','websocket','modbus'] as $source) {
     }
     $needed = invoke($m,'RequiredMeasurements',true);
     check(isset($needed[151],$needed[152],$needed[257],$needed[268]), 'Disabled objects suppressed internal inputs');
-    if ($source === 'modbus') check(isset($needed[110312],$needed[110314]), 'Hidden Modbus counter not requested');
+    if ($source === 'modbus') check(!isset($needed[110312],$needed[110314]), 'Disabled preference forced Modbus prefetch');
     foreach ([100,110] as $counter) {
         $GLOBALS['testVariables'][$meter]['value'] = (float)$counter;
         if ($source === 'modbus') {
@@ -274,3 +274,40 @@ check(str_contains(end($offline->formUpdates)[2],'151 + 152'), 'Missing heat not
 jazSample($offline,null,350,50);
 check(str_contains(end($offline->formUpdates)[2],'Arbeitszahl seit'), 'Notice not cleared after recovery');
 echo "PASS missing internal readings, Java-only hint and automatic recovery\n";
+
+// The same readings must give identical results with an empty list, inactive
+// preferences or active objects deliberately fed different protocol values.
+foreach (['empty', 'disabled', 'published'] as $selection) {
+    $m = new Luxtronik();
+    $m->properties['IPAddress'] = '192.0.2.55';
+    $m->properties['MeasurementBulkSource'] = 'modbus';
+    $m->properties['IDListe'] = $selection === 'empty' ? '[]' : json_encode(array_map(
+        static fn($id)=>['id'=>$id, 'enabled'=>$selection === 'published',
+            'preferredSource'=>$id < 200 ? 'websocket' : 'modbus'],
+        [151,152,257,268,110312,110314]));
+    foreach ([0,1] as $step) {
+        invoke($m,'StoreVisualizationPoints',[151=>300+4*$step,152=>50,257=>8,268=>2000]);
+        $m->buffers['SHICache'] = json_encode(['source'=>invoke($m,'VisualizationSourceKey'),
+            'points'=>['input:10312'=>['value'=>80+2*$step],'input:10314'=>['value'=>10],
+                'input:10300'=>['value'=>6],'input:10301'=>['value'=>3000]], 'updatedAt'=>time()]);
+        $requested = invoke($m,'WebRequestedDefinitions');
+        check(isset($requested[invoke($m,'MeasurementIdent',110312)], $requested[invoke($m,'MeasurementIdent',110314)]),
+            'Modbus preference suppressed internal WebSocket request');
+        check(isset($requested[invoke($m,'MeasurementIdent',151)]) === ($selection === 'published'),
+            'Wrong WebSocket demand for Java heat counter');
+        $values = [];
+        foreach ([151=>500+9*$step,152=>20,110312=>90+$step,110314=>10] as $id=>$value) {
+            $values[invoke($m,'MeasurementIdent',$id)] = ['value'=>$value,'unit'=>'kWh','webId'=>(string)$id];
+        }
+        $m->buffers['WebEEVCache'] = json_encode(['source'=>invoke($m,'WebEEVSourceKey'),'updatedAt'=>time(),'values'=>$values]);
+        invoke($m,'PublishMeasurements');
+        invoke($m,'RefreshDerivedMeasurements');
+    }
+    $tile = invoke($m,'BuildVisualizationData');
+    check($tile['computedCOP']['value']==4 && $tile['computedJAZ']['value']==4, 'Source preference leaked into '.$selection);
+    foreach ([151=>509,152=>20,257=>6,268=>3000,110312=>82,110314=>10] as $id=>$expected) {
+        $object = @$m->GetIDForIdent(invoke($m,'MeasurementIdent',$id));
+        check($selection === 'published' ? ($object && GetValue($object)==$expected) : $object===false, 'Wrong publication for '.$id);
+    }
+}
+echo "PASS competing Java, WebSocket and Modbus values with empty, disabled and active lists\n";

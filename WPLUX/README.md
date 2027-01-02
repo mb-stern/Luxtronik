@@ -80,6 +80,12 @@ die gemeinsame Quellenwahl ein. Für alle passenden Messwerte übernehmen
 ändert nur Werte mit einer passenden Zuordnung; die übrigen behalten ihre Quelle.
 Die Sammelauswahl betrifft ausschließlich das Lesen der Istwerte.
 
+Die Quellenwahl gilt nur für die angelegten Istwertvariablen. Für interne
+Messwerte und die Kachel verwendet das Modul je Messpunkt zuerst Java, danach
+WebSocket und zuletzt Modbus, soweit verfügbar. Explizit konfigurierte externe
+Quellen bleiben erhalten. Die Kachel kann daher einen anderen Wert anzeigen
+als die zugehörige Variable.
+
 Bestätigte Gegenstücke verwenden dieselbe Variable. Bei Ausfall der bevorzugten
 Quelle können zugeordnete Ersatzquellen einspringen; nach Erholung wird wieder
 die bevorzugte Quelle verwendet. Gespeicherte Einstellungen bleiben dabei
@@ -360,7 +366,7 @@ Weitere Neuerungen
 - COP und JAZ nutzen bei „Kein(e)“ die im Formular genannten internen IDs.
 - JAZ-Reset mit Bestätigung, Datum und optionaler Automatik zum Jahreswechsel.
 - JAZ für Heizung und Warmwasser ohne Kühlung (151 + 152 und 110312 + 110314). Externe Zähler haben Vorrang.
-- Die Kachel nutzt interne Messwerte und berechnete Faktoren unabhängig von der Variablenauswahl.
+- Interne Messwerte, COP, JAZ und Kachel bevorzugen Java unabhängig von der Quellenwahl der Variablen.
 - Symcon übernimmt Anmeldung und Bedienung des Reglerdisplays. Die Kachel funktioniert auch über HTTPS ohne erneute Passworteingabe. Pfeiltasten und Bildaktualisierung arbeiten wieder unabhängig.
 - SHI-Schreibfreigaben gelten standardmässig pro ausgewähltem Ziel. Java-Zeitprogramme nutzen eine gemeinsame Abfrage und prüfen die Parameternummern.
 - Fehlerhafte Auswahllisten lassen bestehende Variablen unverändert. Bei fehlendem Stromzähler bleibt der letzte JAZ-Wert erhalten.

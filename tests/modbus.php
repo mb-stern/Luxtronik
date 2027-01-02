@@ -775,7 +775,7 @@ $tests['preferred Modbus measurement overrides Java zeroes remain valid and writ
             $m->properties['IDListe']='[{"id":15,"enabled":true,"preferredSource":"modbus"}]';
             $id=shiVariable($m,'Aussentemperatur',99.0,'Mein Außenfühler','~Temperature');
             $m->Update();$point=invoke($m,'GetVisualizationPointData','OutdoorTemperature');
-            check($point['source']==='Modbus' && $point['value']===0.0 && GetValue($id)===0.0,'Selected Modbus source lost to Java or rejected zero');
+            check($point['source']==='Java' && $point['value']===12.3 && GetValue($id)===0.0,'Modbus variable and Java tile not independent');
             check(invoke($m,'CurrentPointSource',15)==='Modbus/SHI','Actual source does not match the chosen measurement');
             $cache=json_decode($m->buffers['SHICache'],true);$cache['stale']=true;invoke($m,'SetBuffer','SHICache',json_encode($cache));
             invoke($m,'PublishMeasurements');check(GetValue($id)===12.3 && invoke($m,'CurrentPointSource',15)==='Java','Failed preferred Modbus source did not fall back');
