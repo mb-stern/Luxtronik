@@ -411,7 +411,8 @@ trait LuxtronikModbusSHI
 
     private function SHIVariableLabel(array $point): string
     {
-        return $point['bank']==='holding'?'SHI: '.preg_replace('/^SHI[- :]+/u','',$point['label']):$point['label'];
+        if ($point['bank'] === 'holding') return 'SHI: '.preg_replace('/^SHI[- :]+/u', '', $point['label']);
+        return $this->MeasurementLabel($point['selection'], $point['label']);
     }
 
     private function EnsureSHIVariable(array $point, string $formerWebProfile = ''): void
@@ -419,7 +420,7 @@ trait LuxtronikModbusSHI
         $ident = $point['ident'];
         if ($point['legacy'] !== null) {
             $native = self::DATA_POINT_CONFIG[$point['legacy']];
-            $this->RegisterLuxtronikVariable($native['type'], $ident, $ident, $native['profile'], $point['legacy'], digits: $native['decimals']);
+            $this->EnsureJavaMeasurementVariable($ident, $point['legacy'], $native);
             return;
         }
 

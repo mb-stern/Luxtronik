@@ -130,6 +130,7 @@ trait LuxtronikConfiguration
         $needed=$this->RequiredMeasurements();
         $sourceCaptions=['java'=>'Java','websocket'=>'WebSocket','modbus'=>'Modbus/SHI'];
         foreach($measurements['values'] as &$row) {
+            $row['name']=$this->MeasurementLabel((int)$row['id'], $row['name']);
             $available=$this->MeasurementEditorSources((int)$row['id']);
             $sources=array_values(array_intersect(['java','modbus','websocket'],$available));
             $preferred=$saved[(int)$row['id']]['preferredSource']??$row['preferredSource'];

@@ -4,6 +4,7 @@ require_once __DIR__ . '/ModbusSHI.php';
 require_once __DIR__ . '/Visualization.php';
 require_once __DIR__ . '/WebEEV.php';
 require_once __DIR__ . '/DataSources.php';
+require_once __DIR__ . '/MeasurementLabels.php';
 require_once __DIR__ . '/Configuration.php';
 require_once __DIR__ . '/Firmware.php';
 require_once __DIR__ . '/VariablePresentation.php';
@@ -17,6 +18,7 @@ class Luxtronik extends IPSModuleStrict
     use LuxtronikVisualization;
     use LuxtronikWebEEV;
     use LuxtronikDataSources;
+    use LuxtronikMeasurementLabels;
     use LuxtronikConfiguration;
     use LuxtronikFirmware;
     use LuxtronikVariablePresentation;

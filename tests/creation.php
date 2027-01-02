@@ -113,6 +113,12 @@ $tests['every catalog entry registers a native variable presentation'] = static 
     $java = (new ReflectionClass(Luxtronik::class))->getConstant('DATA_POINT_CONFIG');
     $module = new Luxtronik();
     $catalogs = ['java' => $java, 'modbus' => invoke($module, 'SHISelections'), 'websocket' => invoke($module, 'WebDefinitions')];
+    $labels = array_column(fields(json_decode($module->GetConfigurationForm(), true))['IDListe']['values'], 'name', 'id');
+    check(count($labels) === count(array_unique($labels)), 'Duplicate measurement names');
+    foreach ([12=>'Rücklauftemperatur Heizkreis (Soll)', 151=>'Wärmemenge Heizung', 234=>'Unbekannter Messwert 234',
+        110312=>'Stromverbrauch Heizung', 400001=>'Öffnungsgrad EEV Heizen'] as $id=>$label) {
+        check($labels[$id] === $label, "Incorrect measurement label for $id");
+    }
     $types = [VARIABLE_PRESENTATION_VALUE_PRESENTATION, VARIABLE_PRESENTATION_ENUMERATION,
         VARIABLE_PRESENTATION_SLIDER, VARIABLE_PRESENTATION_DATE_TIME, VARIABLE_PRESENTATION_SWITCH];
     $profilesBefore = $GLOBALS['testProfiles'];
@@ -127,6 +133,10 @@ $tests['every catalog entry registers a native variable presentation'] = static 
             };
             $variableId = $module->GetIDForIdent($ident);
             check($variableId !== false, "Variable missing for $source $ident");
+            if (isset($labels[$id])) {
+                check($labels[$id] !== '' && !str_contains($labels[$id], '_') && IPS_GetName($variableId) === $labels[$id],
+                    "New variable does not match measurement list for $source $ident");
+            }
             $variable = IPS_GetVariable($variableId);
             check($variable['VariableProfile'] === '' && $variable['VariableCustomProfile'] === ''
                 && in_array($variable['VariablePresentation']['PRESENTATION'] ?? '', $types, true), "Legacy presentation for $source $ident");
@@ -299,6 +309,32 @@ $tests['Existing TFL variables retain their Idents, names, types and object IDs'
         check(IPS_GetVariable($old[$id])['VariableType']===VARIABLETYPE_STRING && GetValue($old[$id])===($id===249?'21.9':'31.3'),'Incorrect legacy TFL value '.$id);
     }
     check($selection===$m->properties['IDListe'],'TFL selection changed');
+};
+
+$tests['Saving the list preserves both former default names and custom names across protocols'] = static function():void {
+    $m=new Luxtronik();
+    $m->properties['IPAddress']='';
+    $m->RegisterVariableFloat('Ruecklauf_Soll_Heizkreis','Ruecklauf_Soll_Heizkreis','',12);
+    $m->RegisterVariableFloat('SHI_Elektrische_Energie_Heizung','Mein Stromzähler','',110312);
+    $m->RegisterVariableFloat('EEV_Heizen','EEV Heizen','',400001);
+    $selection=[];
+    foreach ([12=>'java',110312=>'modbus',400001=>'websocket'] as $id=>$source) {
+        $ident=invoke($m,'MeasurementIdent',$id);
+        $oid=$m->GetIDForIdent($ident);
+        $objects[$ident]=[$oid,IPS_GetName($oid)];
+        $selection[]=['id'=>$id,'enabled'=>true,'preferredSource'=>$source];
+    }
+    $m->properties['IDListe']=json_encode($selection);
+    $m->ApplyChanges();
+    $m->ApplyChanges();
+    $rows=array_column(fields(json_decode($m->GetConfigurationForm(),true))['IDListe']['values'],null,'id');
+    foreach ($selection as $row) {
+        $id=$row['id'];
+        $ident=invoke($m,'MeasurementIdent',$id);
+        $oid=$m->GetIDForIdent($ident);
+        check([$oid,IPS_GetName($oid)]===$objects[$ident] && $rows[$id]['name']!==IPS_GetName($oid),"Existing name or ID changed for $id");
+        check($rows[$id]['enabled'] && $rows[$id]['preferredSource']===$row['preferredSource'],"Selection changed for $id");
+    }
 };
 
 $failed=0;foreach($tests as $name=>$test) {

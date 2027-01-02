@@ -907,7 +907,8 @@ trait LuxtronikWebEEV
     private function EnsureWebVariable(int $id,array $point,bool $setPosition=true): void
     {
         $native = isset($point['native']) ? self::DATA_POINT_CONFIG[$point['native']] : null;
-        $this->RegisterLuxtronikVariable($native['type'] ?? $point['type'], $point['ident'], $point['label'],
+        $name = $this->MeasurementLabel($id, $native['label'] ?? $point['label']);
+        $this->RegisterLuxtronikVariable($native['type'] ?? $point['type'], $point['ident'], $name,
             $native['profile'] ?? $point['profile'] ?? 'WPLUX.EEV.Percent', $point['native'] ?? $id, digits: $native['decimals'] ?? 1);
         if($setPosition && isset(self::WEB_ONLY_POINTS[$id])) IPS_SetPosition($this->GetIDForIdent($point['ident']),$id);
     }

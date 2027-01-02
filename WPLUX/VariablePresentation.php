@@ -318,7 +318,8 @@ trait LuxtronikVariablePresentation
                 $profile = '';
             }
         }
-        $this->RegisterLuxtronikVariable($type, $ident, $point['label'] ?? $ident, $profile, $id, digits: $point['decimals']);
+        $name = $this->MeasurementLabel($id, $point['label'] ?? $ident);
+        $this->RegisterLuxtronikVariable($type, $ident, $name, $profile, $id, digits: $point['decimals']);
         return $type;
     }
 }
