@@ -264,6 +264,15 @@ trait LuxtronikVariablePresentation
         return $this->RegisterLuxtronikVariable($type, $ident, $name, $profile, $position, $adjustable, formerProfiles: $formerProfiles);
     }
 
+    // The protocol caches use the canonical Ident. Never rename existing Symcon objects.
+    private function JavaVariableIdent(int $id): string
+    {
+        $point = $this->GetDataPointConfig($id);
+        $old = $point['legacyIdent'] ?? null;
+        if ($old !== null && @$this->GetIDForIdent($old) !== false) return $old;
+        return $point['name'];
+    }
+
     private function UpdateStoredVariablePresentations(): void
     {
         $web = $this->WebDefinitions();
@@ -309,7 +318,7 @@ trait LuxtronikVariablePresentation
                 $profile = '';
             }
         }
-        $this->RegisterLuxtronikVariable($type, $ident, $ident, $profile, $id, digits: $point['decimals']);
+        $this->RegisterLuxtronikVariable($type, $ident, $point['label'] ?? $ident, $profile, $id, digits: $point['decimals']);
         return $type;
     }
 }

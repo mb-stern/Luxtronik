@@ -48,6 +48,8 @@ Die Gegenprobe mit Java 3004 und den WebSocket-Informationsseiten ergab folgende
 | 79 | Anlagenstatus → Bivalenz Stufe | Beide Schnittstellen meldeten Stufe 1. Gültige Stufen sind 1 bis 3. |
 | 111–115 | Abschaltungen → Zeitpunkte | Alle fünf Zeitpunkte stimmten sekundengenau überein. Der neueste Eintrag entspricht ID 115, der älteste ID 111. |
 | 244 | Temperaturen → Vorlauf max. | Java 600 entspricht 60,0 °C über WebSocket und Modbus IR 10112. Nur der Java-Rohwert wird im Java-Konverter durch zehn geteilt. |
+| 249 | Temperaturen → TFL1 | Flüssigkeitstemperatur vor EEV Heizen. Java 220, 219, 218 entsprachen 22,0, 21,9 und 21,8 °C. |
+| 250 | Temperaturen → TFL2 | Flüssigkeitstemperatur vor EEV Kühlen. Java 313, 312, 311 entsprachen 31,3, 31,2 und 31,1 °C. |
 
 Bei den Abschaltungen werden nur fünf gültige, streng absteigend sortierte
 Zeitpunkte übernommen. Die Modulkonfiguration bestimmt die Zeitzone.
@@ -56,12 +58,15 @@ Codeübersetzung für IDs 106–110 ist damit nicht belegt. Die Kachel verwendet
 weiterhin die zusammengehörigen Java-Zeiten und -Gründe. Für die zweite
 Gruppe von Zeitstempeln (222–226) ist keine Zuordnung bestätigt.
 
-Neu angelegte Variablen für ID 244 sind Gleitkommazahlen mit Temperaturdarstellung.
-Vorhandene Textvariablen behalten Typ, Ident und Objekt-ID und bekommen den
+Neu angelegte Variablen für 244, 249 und 250 sind Gleitkommazahlen mit Temperaturdarstellung.
+Vorhandene Textvariablen behalten Typ, Namen, Ident und Objekt-ID und bekommen den
 korrigierten Zahlenwert als Text. Archivierte Werte werden nicht umgerechnet.
+Nur neue Variablen für 249 und 250 bekommen die Idents
+`Fluessigkeitstemperatur_vor_EEV_Heizen` und `Fluessigkeitstemperatur_vor_EEV_Kuehlen`.
+Das Modul aktualisiert bestehende `unbekannt_249` und `unbekannt_250` weiterhin direkt.
 
 Die Leistungsmessungen 257 und 268 lagen beim Abgleich im Stillstand bei null.
-Für eine WebSocket-Zuordnung fehlt eine Messung unter Last. TFL1/TFL2,
+Für eine WebSocket-Zuordnung fehlt eine Messung unter Last.
 AIn 21/22, die beiden Wärmepumpentyp-Felder und der leere Betriebszustand
 bleiben offen. Abweichungen bei 151, 154 und 189 sind kein Beleg für eine
 andere Skalierung.

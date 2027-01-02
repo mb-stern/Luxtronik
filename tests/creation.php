@@ -245,6 +245,62 @@ $tests['all 160 time settings and seven controls share one measurement and param
         });
 };
 
+$tests['TFL1 and TFL2 use signed tenths on Java and degrees on WebSocket'] = static function():void {
+    $m=new Luxtronik();
+    $m->properties['IDListe']='[{"id":249,"enabled":true,"preferredSource":"java"},{"id":250,"enabled":true,"preferredSource":"websocket"}]';
+    $rows=array_column(fields(json_decode($m->GetConfigurationForm(),true))['IDListe']['values'],null,'id');
+    $points=invoke($m,'WebDefinitions');
+    $mapped=invoke($m,'MapWebSnapshot',['groups'=>[
+        ['name'=>'Temperaturen','fields'=>[
+            ['id'=>'a','name'=>'TFL1','raw'=>'21,9°C'],
+            ['id'=>'b','name'=>'TFL2','raw'=>'31.2 °C']]],
+        ['name'=>'Ausgänge','fields'=>[['id'=>'a','name'=>'TFL1','raw'=>'33.3°C']]]
+    ]]);
+    foreach ([249=>'Heizen',250=>'Kühlen'] as $id=>$mode) {
+        check($rows[$id]['name']==='Flüssigkeitstemperatur vor EEV '.$mode,'Wrong TFL label');
+        check(invoke($m,'MeasurementSources',$id)===['java','websocket'],'TFL sources incorrect');
+        check($mapped[$points[$id]['ident']]['value']===($id===249?21.9:31.2),'TFL sensor swapped');
+        check(invoke($m,'convertValueBasedOnID',4294967271,$id)===-2.5,'Incorrect signed TFL conversion');
+    }
+    invoke($m,'StoreVisualizationPoints',[249=>invoke($m,'convertValueBasedOnID',220,249),250=>invoke($m,'convertValueBasedOnID',313,250)]);
+    $m->buffers['WebEEVCache']=json_encode(['source'=>invoke($m,'WebEEVSourceKey'),'updatedAt'=>time(),'values'=>$mapped]);
+    invoke($m,'PublishMeasurements');
+    foreach ([249=>22.0,250=>31.2] as $id=>$expected) {
+        $var=$m->GetIDForIdent($points[$id]['ident']);
+        check(IPS_GetVariable($var)['VariableType']===VARIABLETYPE_FLOAT && GetValue($var)===$expected,'TFL publication failed');
+        check(IPS_GetName($var)===$rows[$id]['name'],'Wrong default TFL name');
+    }
+    $m->buffers['WebEEVCache']='';
+    invoke($m,'PublishMeasurements');
+    check(GetValue($var)===31.3,'Missing Java fallback for TFL2');
+};
+
+$tests['Existing TFL variables retain their Idents, names, types and object IDs'] = static function():void {
+    $m=new Luxtronik();
+    $selection='[{"id":249,"enabled":true},{"id":250,"enabled":true,"preferredSource":"websocket"}]';
+    $m->properties['IDListe']=$selection;
+    $names=[249=>'Mein Sensor',250=>'unbekannt_250'];
+    foreach ($names as $id=>$name) {
+        $m->RegisterVariableString('unbekannt_'.$id,$name,'',$id);
+        $old[$id]=$m->GetIDForIdent('unbekannt_'.$id);
+    }
+    $m->ApplyChanges();
+    $m->ApplyChanges();
+    invoke($m,'StoreVisualizationPoints',[249=>21.9,250=>31.2]);
+    $points=invoke($m,'WebDefinitions');
+    $m->buffers['WebEEVCache']=json_encode(['source'=>invoke($m,'WebEEVSourceKey'),'updatedAt'=>time(),
+        'values'=>invoke($m,'MapWebSnapshot',['groups'=>[
+            ['name'=>'Temperaturen','fields'=>[['id'=>'b','name'=>'TFL2','raw'=>'31.3 °C']]]
+        ]])]);
+    invoke($m,'PublishMeasurements');
+    foreach ($names as $id=>$name) {
+        check($m->GetIDForIdent('unbekannt_'.$id)===$old[$id] && IPS_GetName($old[$id])===$name,'Existing TFL variable changed');
+        check($m->GetIDForIdent($points[$id]['ident'])===false,'Duplicate TFL variable');
+        check(IPS_GetVariable($old[$id])['VariableType']===VARIABLETYPE_STRING && GetValue($old[$id])===($id===249?'21.9':'31.3'),'Incorrect legacy TFL value '.$id);
+    }
+    check($selection===$m->properties['IDListe'],'TFL selection changed');
+};
+
 $failed=0;foreach($tests as $name=>$test) {
     try {$test();echo "PASS $name\n";} catch(Throwable $error) {++$failed;fwrite(STDERR,"FAIL $name: ".$error->getMessage()."\n");}
 }

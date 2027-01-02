@@ -245,6 +245,7 @@ trait LuxtronikDataSources
             if($reading===null) continue;
             $ident=$reading['ident'];
             if($id>=0 && $id<self::MAX_RESPONSE_VALUES) {
+                $ident=$this->JavaVariableIdent($id);
                 if(@$this->GetIDForIdent($ident)===false) $this->CreateOrUpdateVariable($ident,$reading['value'],$id);
                 else $this->SetValueIfChanged($ident,$reading['value']);
             } elseif(isset($shi[$id])) {

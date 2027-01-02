@@ -204,7 +204,7 @@ class Luxtronik extends IPSModuleStrict
         foreach ($this->MeasurementRows() as $row) {
             $id = (int)$row['id'];
             if (($row['enabled'] ?? null) === false && $id < self::MAX_RESPONSE_VALUES) {
-                $this->DeleteVariableIfExists($this->GetDataPointConfig($id)['name']);
+                $this->DeleteVariableIfExists($this->JavaVariableIdent($id));
             }
         }
 
@@ -1004,7 +1004,7 @@ class Luxtronik extends IPSModuleStrict
         // dafür nicht mehr erforderlich.
         $dataset = [];
         foreach (self::DATA_POINT_CONFIG as $id => $config) {
-            $dataset[(int)$id] = (string)($config['name'] ?? ('ID_' . $id));
+            $dataset[(int)$id] = (string)($config['label'] ?? $config['name'] ?? ('ID_' . $id));
         }
 
         $saved = json_decode($this->ReadPropertyString('IDListe'), true);
@@ -2277,8 +2277,8 @@ class Luxtronik extends IPSModuleStrict
         246 => ['name' => 'SEC_EVi', 'type' => 'string', 'profile' => '', 'conversion' => 'factor', 'factor' => 1, 'decimals' => 1],
         247 => ['name' => 'SEC_EEV', 'type' => 'string', 'profile' => '', 'conversion' => 'factor', 'factor' => 1, 'decimals' => 1],
         248 => ['name' => 'Time_ZWE3_akt', 'type' => 'string', 'profile' => '', 'conversion' => 'factor', 'factor' => 1, 'decimals' => 1],
-        249 => ['name' => 'unbekannt_249', 'type' => 'string', 'profile' => '', 'conversion' => 'factor', 'factor' => 1, 'decimals' => 1],
-        250 => ['name' => 'unbekannt_250', 'type' => 'string', 'profile' => '', 'conversion' => 'factor', 'factor' => 1, 'decimals' => 1],
+        249 => ['name' => 'Fluessigkeitstemperatur_vor_EEV_Heizen', 'legacyIdent' => 'unbekannt_249', 'label' => 'Flüssigkeitstemperatur vor EEV Heizen', 'type' => 'float', 'profile' => '~Temperature', 'conversion' => 'minus_correction', 'factor' => 0.1, 'decimals' => 1],
+        250 => ['name' => 'Fluessigkeitstemperatur_vor_EEV_Kuehlen', 'legacyIdent' => 'unbekannt_250', 'label' => 'Flüssigkeitstemperatur vor EEV Kühlen', 'type' => 'float', 'profile' => '~Temperature', 'conversion' => 'minus_correction', 'factor' => 0.1, 'decimals' => 1],
         251 => ['name' => 'Unterkuehlung', 'type' => 'float', 'profile' => '~Temperature', 'conversion' => 'minus_correction', 'factor' => 0.1, 'decimals' => 1],
         252 => ['name' => 'unbekannt_252', 'type' => 'string', 'profile' => '', 'conversion' => 'factor', 'factor' => 1, 'decimals' => 1],
         253 => ['name' => 'unbekannt_253', 'type' => 'string', 'profile' => '', 'conversion' => 'factor', 'factor' => 1, 'decimals' => 1],

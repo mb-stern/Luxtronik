@@ -451,7 +451,8 @@ trait LuxtronikWebEEV
         176=>['Temperaturen','Ansaug VD','°C'],178=>['Temperaturen','Überhitzung','K'],179=>['Temperaturen','Überhitzung Soll','K'],
         180=>['Eingänge','HD','bar'],181=>['Eingänge','ND','bar'],183=>['Ausgänge','HUP','%'],184=>['Ausgänge','Ventilatordrehzahl','rpm'],
         185=>['Eingänge','EVU 2','bool'],186=>['Eingänge','STB E-Stab','bool'],
-        231=>['Ausgänge','Freq. aktuell','rpm'],236=>['Ausgänge','Freq. Sollwert','rpm'],244=>['Temperaturen','Vorlauf max.','°C'],254=>['Eingänge','Durchfluss','l/h']
+        231=>['Ausgänge','Freq. aktuell','rpm'],236=>['Ausgänge','Freq. Sollwert','rpm'],244=>['Temperaturen','Vorlauf max.','°C'],
+        249=>['Temperaturen','TFL1','°C'],250=>['Temperaturen','TFL2','°C'],254=>['Eingänge','Durchfluss','l/h']
     ];
     private const WEB_ONLY_POINTS = [
         400001 => ['ident'=>'EEV_Heizen','label'=>'EEV Heizen','field'=>['Ausgänge','EEV Heizen','%'],'type'=>'float','min'=>0,'max'=>100],

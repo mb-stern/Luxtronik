@@ -326,7 +326,7 @@ trait LuxtronikModbusSHI
         }
         foreach ($values as $id=>$value) {
             if (!isset($selected[$id])) continue;
-            $ident=$missing[$id];
+            $ident=$this->JavaVariableIdent($id);
             if (@$this->GetIDForIdent($ident)===false) $this->CreateOrUpdateVariable($ident,$value,$id);
             else $this->SetValueIfChanged($ident,$value);
         }
