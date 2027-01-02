@@ -283,7 +283,7 @@ foreach (['empty', 'disabled', 'published'] as $selection) {
     $m->properties['MeasurementBulkSource'] = 'modbus';
     $m->properties['IDListe'] = $selection === 'empty' ? '[]' : json_encode(array_map(
         static fn($id)=>['id'=>$id, 'enabled'=>$selection === 'published',
-            'preferredSource'=>$id < 200 ? 'websocket' : 'modbus'],
+            'preferredSource'=>$id < 200 ? 'java' : 'modbus'],
         [151,152,257,268,110312,110314]));
     foreach ([0,1] as $step) {
         invoke($m,'StoreVisualizationPoints',[151=>300+4*$step,152=>50,257=>8,268=>2000]);
@@ -293,7 +293,7 @@ foreach (['empty', 'disabled', 'published'] as $selection) {
         $requested = invoke($m,'WebRequestedDefinitions');
         check(isset($requested[invoke($m,'MeasurementIdent',110312)], $requested[invoke($m,'MeasurementIdent',110314)]),
             'Modbus preference suppressed internal WebSocket request');
-        check(isset($requested[invoke($m,'MeasurementIdent',151)]) === ($selection === 'published'),
+        check(isset($requested[invoke($m,'MeasurementIdent',151)], $requested[invoke($m,'MeasurementIdent',152)]),
             'Wrong WebSocket demand for Java heat counter');
         $values = [];
         foreach ([151=>500+9*$step,152=>20,110312=>90+$step,110314=>10] as $id=>$value) {
@@ -304,10 +304,45 @@ foreach (['empty', 'disabled', 'published'] as $selection) {
         invoke($m,'RefreshDerivedMeasurements');
     }
     $tile = invoke($m,'BuildVisualizationData');
-    check($tile['computedCOP']['value']==4 && $tile['computedJAZ']['value']==4, 'Source preference leaked into '.$selection);
-    foreach ([151=>509,152=>20,257=>6,268=>3000,110312=>82,110314=>10] as $id=>$expected) {
+    check($tile['computedCOP']['value']==4 && $tile['computedJAZ']['value']==9, 'Source preference leaked into '.$selection);
+    foreach ([151=>304,152=>50,257=>6,268=>3000,110312=>82,110314=>10] as $id=>$expected) {
         $object = @$m->GetIDForIdent(invoke($m,'MeasurementIdent',$id));
         check($selection === 'published' ? ($object && GetValue($object)==$expected) : $object===false, 'Wrong publication for '.$id);
     }
 }
 echo "PASS competing Java, WebSocket and Modbus values with empty, disabled and active lists\n";
+
+// Resume an existing period after an update with Java below the recorded start.
+$m = new Luxtronik();
+$m->properties['IPAddress'] = '192.0.2.55';
+splitSample($m,47698.7,8583.3,321.3,44.6,0);
+$m->attributes['JAZSince'] -= 2400;
+$m->attributes['JAZLastReset'] = $m->attributes['JAZSince'] - 840;
+$period = array_intersect_key($m->attributes, array_flip([
+    'JAZSince','JAZLastReset','JAZMeters','start_kwh_in','start_value_out'
+]));
+$m->buffers['Efficiency_jazfaktor'] = '';
+splitSample($m,47696.3,8585.6,321.3,45.5,0);
+$cache = json_decode($m->buffers['WebEEVCache'],true);
+$cache['values'] += invoke($m,'MapWebSnapshot',['groups'=>[[
+    'name'=>'Wärmemenge','fields'=>[
+        ['id'=>'heat','name'=>'Heizung','raw'=>'47698.7 kWh'],
+        ['id'=>'water','name'=>'Warmwasser','raw'=>'8586.7 kWh']
+    ]
+]]]);
+$m->buffers['WebEEVCache'] = json_encode($cache);
+invoke($m,'RefreshDerivedMeasurements');
+check(invoke($m,'BuildVisualizationData')['computedJAZ']['value']==3.8, 'Tile did not resume with 3.4 / 0.9');
+foreach ([151,152] as $missing) {
+    $partial = $cache;
+    unset($partial['values'][invoke($m,'MeasurementIdent',$missing)]);
+    $m->buffers['WebEEVCache'] = json_encode($partial);
+    check(invoke($m,'JAZCounter',false,false)==56281.9, 'Partial WebSocket pair mixed with Java');
+    invoke($m,'RefreshDerivedMeasurements');
+    check(invoke($m,'BuildVisualizationData')['computedJAZ']['value']==3.8, 'Lower Java counter displaced valid JAZ');
+}
+$m->buffers['WebEEVCache'] = json_encode($cache);
+invoke($m,'RefreshDerivedMeasurements');
+check(invoke($m,'JAZCounter',false,false)==56285.4, 'WebSocket recovery ignored');
+check(array_intersect_key($m->attributes,$period)===$period, 'Protocol switch changed JAZ period or baseline');
+echo "PASS existing JAZ period, tile recovery and paired fallback for either missing WebSocket counter\n";

@@ -428,7 +428,10 @@ $tests['fourteen additional fields have stable selectable IDs correct types and 
         invoke($module,'UpdateWebEEV');
         $values=json_decode($module->GetWebSocketData(),true)['values'];
         $definitions=invoke($module,'WebDefinitions');
-        $expectedKeys=array_map(static fn($id)=>$definitions[$id]['ident'],range(400001,400019));
+        $expectedKeys=array_map(static fn($id)=>$definitions[$id]['ident'],[151,152,...range(400001,400019)]);
+        foreach ([151,152] as $id) {
+            check(@$module->GetIDForIdent($definitions[$id]['ident'])===false,'Internal JAZ read published a heat counter');
+        }
         $actualKeys=array_keys($values);sort($expectedKeys);sort($actualKeys);
         check($actualKeys===$expectedKeys,'Selected additional fields incomplete or unrequested values polled');
         foreach(range(400001,400019) as $selection) {

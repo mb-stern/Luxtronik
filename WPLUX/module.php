@@ -1930,9 +1930,16 @@ class Luxtronik extends IPSModuleStrict
         // Never replace a configured but unavailable external counter.
         if ($external) return $this->EnergyCounter($external);
 
-        [$heatingID, $waterID] = $electricity ? self::JAZ_ELECTRICITY_IDS : self::JAZ_HEAT_IDS;
-        $heat = $this->InternalReading($heatingID)['value'] ?? null;
-        $water = $this->InternalReading($waterID)['value'] ?? null;
+        if ($electricity) {
+            [$heatingID, $waterID] = self::JAZ_ELECTRICITY_IDS;
+            $heat = $this->InternalReading($heatingID)['value'] ?? null;
+            $water = $this->InternalReading($waterID)['value'] ?? null;
+        } else {
+            [$heatingID, $waterID] = self::JAZ_HEAT_IDS;
+            $pair = $this->JAZHeatReadings();
+            $heat = $pair[$heatingID]['value'] ?? null;
+            $water = $pair[$waterID]['value'] ?? null;
+        }
         if (!is_numeric($heat) || !is_numeric($water) || $heat < 0 || $water < 0) return null;
         $sum = round((float)$heat + (float)$water, 6);
         if (!is_finite($sum) || $sum <= 0) return null;

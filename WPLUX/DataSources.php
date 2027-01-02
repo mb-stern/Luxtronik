@@ -91,7 +91,28 @@ trait LuxtronikDataSources
 
     private function InternalReading(int $id): ?array
     {
+        if (in_array($id, self::JAZ_HEAT_IDS, true) && !$this->ExternalMeterID('kwhout')) {
+            return $this->JAZHeatReadings()[$id] ?? null;
+        }
         return $this->MeasurementReading($id, $this->MeasurementSources($id));
+    }
+
+    private const JAZ_HEAT_SOURCES = ['websocket', 'java'];
+
+    // The two protocols can report different totals. Never mix their heat counters.
+    private function JAZHeatReadings(): array
+    {
+        foreach (self::JAZ_HEAT_SOURCES as $source) {
+            $pair = [];
+            foreach (self::JAZ_HEAT_IDS as $id) {
+                if (!in_array($source, $this->MeasurementSources($id), true)) continue 2;
+                $reading = $this->MeasurementReading($id, [$source]);
+                if ($reading === null) continue 2;
+                $pair[$id] = $reading;
+            }
+            return $pair;
+        }
+        return [];
     }
 
     private function MeasurementReading(int $id, ?array $order = null): ?array
@@ -108,8 +129,14 @@ trait LuxtronikDataSources
     /** Shared requests serve both consumers, even when their preferred sources differ. */
     private function ShouldReadMeasurement(int $id, string $source, array $consumers): bool
     {
-        return (isset($consumers['internal']) && $this->SourceNeeded($id, $source, $this->MeasurementSources($id)))
-            || (isset($consumers['variable']) && $this->SourceNeeded($id, $source, $this->MeasurementSourceOrder($id)));
+        if (isset($consumers['internal'])) {
+            $order = $this->MeasurementSources($id);
+            if (in_array($id, self::JAZ_HEAT_IDS, true)) {
+                $order = array_intersect(self::JAZ_HEAT_SOURCES, $order);
+            }
+            if ($this->SourceNeeded($id, $source, $order)) return true;
+        }
+        return isset($consumers['variable']) && $this->SourceNeeded($id, $source, $this->MeasurementSourceOrder($id));
     }
 
     private function SourceNeeded(int $id, string $source, array $order): bool
