@@ -65,8 +65,21 @@ Nur neue Variablen für 249 und 250 bekommen die Idents
 `Fluessigkeitstemperatur_vor_EEV_Heizen` und `Fluessigkeitstemperatur_vor_EEV_Kuehlen`.
 Das Modul aktualisiert bestehende `unbekannt_249` und `unbekannt_250` weiterhin direkt.
 
-Die Leistungsmessungen 257 und 268 lagen beim Abgleich im Stillstand bei null.
-Für eine WebSocket-Zuordnung fehlt eine Messung unter Last.
+Im Heizbetrieb stimmten die Werte unter **Anlagenstatus** in vier Messungen
+mit Java auf 0,01 kW überein. „Heizleistung Ist“ (257) lag bei 2,52 bis 2,56 kW.
+„Leistungsaufnahme“ (268) lag bei 0,61 kW und wird als 610 W übernommen.
+Java lieferte zum Vergleich 608 bis 611 W. Der gleichnamige Menüpunkt
+**Leistungsaufnahme** enthält dagegen Energiezähler in kWh.
+
+V3.92.3 liefert HZ/IO- und ASB-Revision, ASB-Hardwareversion und Inverter-Software
+(400010–400013) teilweise in HTML-Zeilen. Separate Textfelder haben Vorrang.
+
+Bei ID 154 blieb Java auch unter Last bei null. Für diesen Gesamtwärmezähler
+verwendet das Modul den ersten positiven Wert in der eingestellten Quellenreihenfolge.
+Fehlt er, bleibt der letzte Stand erhalten. Auch ein neuer Zähler wird deshalb
+erst mit seinem ersten positiven Wert veröffentlicht. Die gespeicherte Präferenz
+bleibt erhalten.
+
 AIn 21/22, die beiden Wärmepumpentyp-Felder und der leere Betriebszustand
 bleiben offen. Abweichungen bei 151, 154 und 189 sind kein Beleg für eine
 andere Skalierung.

@@ -359,6 +359,7 @@ Die interaktive Anlagengrafik zeigt die Wärmepumpe mit ihren aktuellen Messwert
 
 Weitere Neuerungen
 
+- WebSocket für Heizleistung und Stromaufnahme ergänzt, Platinen- und Inverterdaten korrigiert. Druckwerte mit zwei Nachkommastellen. ID 154 nutzt bei Nullwerten eine Ersatzquelle, sofern verfügbar.
 - Flüssigkeitstemperaturen vor den Expansionsventilen für Heizen und Kühlen (249/250) über Java und WebSocket ergänzt. Bestehende Idents bleiben erhalten.
 - Vorlaufmaximum (ID 244) in °C korrigiert. WebSocket ergänzt Bivalenzstufe (79) und Abschaltzeiten (111–115).
 - Aktive Reglerstörungen erscheinen einmalig im Symcon-Protokoll, mit Fehlercode und Beschreibung, soweit verfügbar. Das Modul meldet auch die Entwarnung.

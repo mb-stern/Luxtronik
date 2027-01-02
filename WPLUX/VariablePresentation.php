@@ -41,7 +41,7 @@ trait LuxtronikVariablePresentation
         'WPLUX.Akt' => ['MinValue' => 0, 'MaxValue' => 1, 'StepSize' => 1, 'Digits' => 0, 'Labels' => [
             0 => 'inaktiv', 1 => 'aktiv'
         ]],
-        'WPLUX.Pres' => ['Digits' => 1, 'Suffix' => ' bar'],
+        'WPLUX.Pres' => ['Suffix' => ' bar'],
         'WPLUX.Fan' => ['Digits' => 0, 'Suffix' => ' rpm'],
         'WPLUX.Ver' => ['Digits' => 0, 'Suffix' => ' rpm'],
         'WPLUX.HzState' => ['MinValue' => 0, 'MaxValue' => 4, 'StepSize' => 1, 'Digits' => 0, 'Labels' => [

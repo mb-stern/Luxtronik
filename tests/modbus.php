@@ -963,7 +963,7 @@ $tests['simple form preserves stable properties and uses one interval and one me
     check($all['WebSocketPassword']['type']==='PasswordTextBox' && isset($all['WebSocketStatus']),'WebSocket auto-detection status or password missing');
     check(array_keys($m->timers)===['UpdateTimer'],'Another polling timer was introduced');
     $before=[$m->properties,$m->buffers,$m->writes];
-    $m->PreviewMeasurementSource('websocket','[{"id":15,"enabled":true,"preferredSource":"java"},{"id":257,"enabled":false,"preferredSource":"java"}]');
+    $m->PreviewMeasurementSource('websocket','[{"id":15,"enabled":true,"preferredSource":"java"},{"id":23,"enabled":false,"preferredSource":"java"}]');
     $updates=array_values(array_filter($m->formUpdates,fn($u)=>$u[0]==='IDListe' && $u[1]==='values'));
     $rows=json_decode(end($updates)[2],true);
     check($rows[0]['preferredSource']==='websocket' && $rows[1]['preferredSource']==='java' && !$rows[1]['enabled'],'Draft changed unsupported or unselected points');
@@ -1096,7 +1096,7 @@ $tests['known SHI source is displayed separately from unread missing and valid z
 };
 
 $tests['bulk source selection affects only eligible measurements and leaves Java controls unchanged'] = static function():void {
-    foreach(['modbus'=>[15,14],'websocket'=>[15,257]] as $source=>[$supported,$javaOnly]) {
+    foreach(['modbus'=>[15,14],'websocket'=>[15,23]] as $source=>[$supported,$javaOnly]) {
         $m=new Luxtronik();invoke($m,'RememberFirmwareString','V3.92.3');
         $m->properties['IDListe']=json_encode([['id'=>$supported,'enabled'=>true,'preferredSource'=>'java'],['id'=>$javaOnly,'enabled'=>true,'preferredSource'=>'java']]);
         $originalControls=[$m->properties['CommunicationMode'],$m->properties['SHIControlList'],$m->properties['HeizungVisible']];

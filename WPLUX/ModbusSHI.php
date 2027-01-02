@@ -123,6 +123,7 @@ trait LuxtronikModbusSHI
 
     private function JavaHasMeasurement(string $ident): bool
     {
+        if ($ident === self::DATA_POINT_CONFIG[154]['name']) return $this->MeasurementFromSource($ident, 'java') !== null;
         $availability=json_decode($this->GetBuffer('JavaAvailability'),true)??[];
         if(($availability['source']??'')===$this->VisualizationSourceKey()) {
             if(!empty($availability['failed'])) return false;
@@ -305,7 +306,7 @@ trait LuxtronikModbusSHI
         $missing=[];
         foreach ($this->HybridMeasurementIDs() as $id=>$_) {
             $ident=$this->GetDataPointConfig((int)$id)['name'];
-            if ($this->GetSHIVisualizationPoint($ident)===null) $missing[$id]=$ident;
+            if ($this->MeasurementFromSource($ident, 'modbus')===null) $missing[$id]=$ident;
         }
         if ($missing===[]) {
             $this->StoreVisualizationPoints([]);
@@ -325,7 +326,7 @@ trait LuxtronikModbusSHI
             if (!empty($row['enabled'])) $selected[(int)($row['id']??0)]=true;
         }
         foreach ($values as $id=>$value) {
-            if (!isset($selected[$id])) continue;
+            if (!isset($selected[$id]) || ($id === 154 && $value <= 0)) continue;
             $ident=$this->JavaVariableIdent($id);
             if (@$this->GetIDForIdent($ident)===false) $this->CreateOrUpdateVariable($ident,$value,$id);
             else $this->SetValueIfChanged($ident,$value);

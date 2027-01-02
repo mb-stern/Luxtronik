@@ -452,7 +452,8 @@ trait LuxtronikWebEEV
         180=>['Eingänge','HD','bar'],181=>['Eingänge','ND','bar'],183=>['Ausgänge','HUP','%'],184=>['Ausgänge','Ventilatordrehzahl','rpm'],
         185=>['Eingänge','EVU 2','bool'],186=>['Eingänge','STB E-Stab','bool'],
         231=>['Ausgänge','Freq. aktuell','rpm'],236=>['Ausgänge','Freq. Sollwert','rpm'],244=>['Temperaturen','Vorlauf max.','°C'],
-        249=>['Temperaturen','TFL1','°C'],250=>['Temperaturen','TFL2','°C'],254=>['Eingänge','Durchfluss','l/h']
+        249=>['Temperaturen','TFL1','°C'],250=>['Temperaturen','TFL2','°C'],254=>['Eingänge','Durchfluss','l/h'],
+        257=>['Anlagenstatus','Heizleistung Ist','kW'],268=>['Anlagenstatus','Leistungsaufnahme','kW']
     ];
     private const WEB_ONLY_POINTS = [
         400001 => ['ident'=>'EEV_Heizen','label'=>'EEV Heizen','field'=>['Ausgänge','EEV Heizen','%'],'type'=>'float','min'=>0,'max'=>100],
@@ -504,9 +505,48 @@ trait LuxtronikWebEEV
         return $result;
     }
 
+    // V3.92.3 embeds the individual board values in two-span HTML rows.
+    // Leave older plain fields intact and prefer explicit fields over embedded ones.
+    private function WebBoardFields(array $fields): array
+    {
+        $labels = [
+            'hz/io' => ['revision'=>'HZ/IO'],
+            'asb' => ['revision'=>'ASB', 'hwrevision'=>'ASB HW Revision'],
+            'inverter' => ['swversion'=>'Inverter SW Version']
+        ];
+        $plain = $embedded = [];
+        foreach ($fields as $field) {
+            $board = $this->WebFieldKey($field['name']);
+            if (!isset($labels[$board]) || !str_contains($field['raw'], '<')) {
+                $plain[] = $field;
+                continue;
+            }
+            $doc = new DOMDocument();
+            if (!$doc->loadHTML('<meta charset="UTF-8">'.$field['raw'], LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING)) continue;
+            foreach ($doc->getElementsByTagName('div') as $line) {
+                $spans = $line->getElementsByTagName('span');
+                if ($spans->length !== 2) continue;
+                $key = $this->WebFieldKey(rtrim(trim($spans->item(0)->textContent), ':'));
+                $name = $labels[$board][$key] ?? null;
+                $value = trim($spans->item(1)->textContent);
+                if ($name !== null && preg_match('/^[a-z0-9._-]+$/iD', $value)) {
+                    $embedded[$this->WebFieldKey($name)][] = ['id'=>$field['id'], 'name'=>$name, 'raw'=>$value];
+                }
+            }
+        }
+        foreach ($plain as $field) unset($embedded[$this->WebFieldKey($field['name'])]);
+        foreach ($embedded as $rows) if (count($rows) === 1) $plain[] = $rows[0];
+        return $plain;
+    }
+
     private function MapWebSnapshot(array $snapshot): array
     {
         $values=[];
+        foreach ($snapshot['groups'] ?? [] as $index => $group) {
+            if ($this->WebFieldKey($group['name']) === 'anlagenstatus') {
+                $snapshot['groups'][$index]['fields'] = $this->WebBoardFields($group['fields']);
+            }
+        }
         foreach($this->WebDefinitions() as $id=>$definition) {
             if(!isset($definition['field'])) continue;
             [$menu,$name,$unit]=$definition['field'];
@@ -535,8 +575,15 @@ trait LuxtronikWebEEV
                     }
                     if($value!==null) {
                         if($unit==='bool' && isset($definition['native']) && self::DATA_POINT_CONFIG[$id]['type']==='string') $value=(string)(int)$value;
-                        $matches[]=['value'=>$value,'webId'=>$field['id'],'formatted'=>str_starts_with($unit,'duration')?(string)$value:$field['raw'],
-                            'unit'=>in_array($unit,['bool','duration','durationHM','count','text','stage'],true)?'':$unit];
+                        $formatted = str_starts_with($unit,'duration') ? (string)$value : $field['raw'];
+                        $outputUnit = in_array($unit,['bool','duration','durationHM','count','text','stage'],true) ? '' : $unit;
+                        if ($id === 268) {
+                            // The controller displays kW, the existing Ident and COP use watts.
+                            $value = round($value * 1000, 3);
+                            $outputUnit = 'W';
+                            $formatted = $value.' W';
+                        }
+                        $matches[]=['value'=>$value,'webId'=>$field['id'],'formatted'=>$formatted,'unit'=>$outputUnit];
                     }
                 }
             }

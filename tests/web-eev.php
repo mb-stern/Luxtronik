@@ -549,7 +549,7 @@ $tests['confirmed WebSocket fields use Java IDs and reject ambiguous shutdown sl
     foreach ([1798710338,1798761302,1798800009,1798827630,1798883151] as $slot=>$time) {
         check($values['Zeitstempel_Abschaltung_'.$slot]['value']===$time,'Wrong shutdown time for slot '.$slot);
     }
-    foreach ([106,110,222,226,257,268] as $id) check(!isset(invoke($m,'WebDefinitions')[$id]),'Unconfirmed mapping '.$id);
+    foreach ([106,110,222,226] as $id) check(!isset(invoke($m,'WebDefinitions')[$id]),'Unconfirmed mapping '.$id);
     $m->buffers['WebEEVCache']=json_encode(['source'=>invoke($m,'WebEEVSourceKey'),'updatedAt'=>time(),'values'=>$values]);
     invoke($m,'PublishMeasurements');
     check(GetValue($m->GetIDForIdent('Zeitstempel_Abschaltung_0'))===1798710338,'Timestamp not published');
@@ -558,7 +558,9 @@ $tests['confirmed WebSocket fields use Java IDs and reject ambiguous shutdown sl
     foreach ([$bad,array_reverse($rows),array_slice($rows,1),array_fill(0,5,$rows[0])] as $fields) {
         $snapshot['groups'][1]['fields']=$fields;
         $snapshot['groups'][0]['fields'][0]['raw']='1.5';
-        check(invoke($m,'MapWebSnapshot',$snapshot)===[],'Invalid history or fractional stage accepted');
+        $mapped=invoke($m,'MapWebSnapshot',$snapshot);
+        check(count($mapped)===2 && $mapped['Waermeleistung']['value']===0.0 && $mapped['Leistungsaufnahme']['value']===0.0,
+            'Invalid history or fractional stage accepted, or valid zero power lost');
     }
 };
 
@@ -665,6 +667,91 @@ $tests['a new shared update cycle reads WebSocket again without an additional fi
         $m->webTestPort=$port;invoke($m,'UpdateWebEEV',microtime(true));
         check(invoke($m,'GetWebEEVPoint','EEV_Heizen')['value']===56.7,'New update cycle skipped the WebSocket query');
     },['heat'=>'56.7 %','expectPages'=>['Ausgänge']]);
+};
+
+$tests['Anlagenstatus maps kW and W separately and supports nested and plain board revisions'] = static function():void {
+    $m=new Luxtronik();
+    $row=static fn($label,$value)=>"<div class='boardInfoLine'><span> $label:</span><span>$value</span></div>";
+    $fields=[
+        ['id'=>'1','name'=>'Heizleistung Ist','raw'=>'2,52 kW'],
+        ['id'=>'2','name'=>'Leistungsaufnahme','raw'=>'0.61 kW'],
+        ['id'=>'3','name'=>'HZ/IO','raw'=>$row('Revision','afc3d751').$row('CPU','3')],
+        ['id'=>'4','name'=>'ASB','raw'=>$row('Revision','2d4258ef').$row('HW Revision','5')],
+        ['id'=>'5','name'=>'Inverter','raw'=>$row('SW Version','49')]
+    ];
+    $map=static fn($f)=>invoke($m,'MapWebSnapshot',['groups'=>[
+        ['name'=>'Anlagenstatus','fields'=>$f],
+        ['name'=>'Leistungsaufnahme','fields'=>[['id'=>'2','name'=>'Gesamt','raw'=>'370.6 kWh']]]
+    ]]);
+    $values=$map($fields);
+    foreach([257=>2.52,268=>610.0,400010=>'afc3d751',400011=>'2d4258ef',400012=>'5',400013=>'49',110310=>370.6] as $id=>$expected) {
+        $v=$values[invoke($m,'MeasurementIdent',$id)];
+        check($v['value']===$expected && !str_contains($v['formatted'],'<'),'Bad status field '.$id);
+    }
+    check($values['Leistungsaufnahme']['unit']==='W' && $values['Leistungsaufnahme']['formatted']==='610 W','Power shown in wrong unit');
+    $m->buffers['WebEEVCache']=json_encode(['source'=>invoke($m,'WebEEVSourceKey'),'updatedAt'=>time(),'values'=>$values]);
+    check(invoke($m,'InternalReading',268)['value']==610 && invoke($m,'InternalReading',257)['value']==2.52,'Missing internal power fallback');
+    invoke($m,'StoreVisualizationPoints',[257=>2.54,268=>611]);
+    $m->properties['IDListe']='[{"id":268,"enabled":true,"preferredSource":"websocket"}]';
+    check(invoke($m,'InternalReading',268)['value']==611 && invoke($m,'MeasurementReading',268)['value']==610,'Power preference leaked into COP');
+    $fields[1]['raw']='9.4 kWh';
+    $fields[2]['raw']='old-revision';
+    $fields[3]['raw']=$row('CPU','3');
+    $fields[]=['id'=>'6','name'=>'Inverter SW Version','raw'=>'51'];
+    $v=$map($fields);
+    check(!isset($v['Leistungsaufnahme']) && !isset($v['Softwarestand_ASB']) && $v['Softwarestand_HZ_IO']['value']==='old-revision'
+        && $v['Softwarestand_Inverter']['value']==='51','Invalid unit, unrecognized HTML or plain firmware fallback');
+};
+
+$tests['Total heat rejects zero before source scheduling and preserves the previous object'] = static function():void {
+    $m=new Luxtronik();
+    $m->properties['IDListe']='[{"id":154,"enabled":true,"preferredSource":"java"}]';
+    $ident=invoke($m,'MeasurementIdent',154);
+    $m->RegisterVariableFloat($ident,'Mein Wärmezähler','',154);
+    $object=$m->GetIDForIdent($ident);
+    $key=invoke($m,'VisualizationSourceKey');
+    $m->buffers['JavaAvailability']=json_encode(['source'=>$key,'count'=>275]);
+    invoke($m,'StoreVisualizationPoints',[154=>0,153=>0]);
+    check(isset(invoke($m,'WebRequestedDefinitions')[$ident]),'Zero suppressed WebSocket request');
+    $web=static function($n)use($m,$ident):void {
+        $m->buffers['WebEEVCache']=json_encode(['source'=>invoke($m,'WebEEVSourceKey'),'updatedAt'=>time(),
+            'values'=>[$ident=>['value'=>$n,'formatted'=>$n.' kWh','unit'=>'kWh','webId'=>'X']]]);
+    };
+    $web(56301.1);
+    invoke($m,'PublishMeasurements');
+    check(GetValue($object)==56301.1 && !invoke($m,'ShouldReadMeasurement',154,'modbus',['variable'=>true]),'Web fallback failed');
+    $web(0);
+    check(invoke($m,'ShouldReadMeasurement',154,'modbus',['variable'=>true]),'Missing Modbus fallback');
+    foreach([56301.2,0] as $n) {
+        $m->buffers['SHICache']=json_encode(['source'=>$key,'points'=>['input:10320'=>['value'=>$n]]]);
+        invoke($m,'PublishMeasurements');
+        check(GetValue($object)==56301.2,'Invalid zero overwrote total');
+    }
+    check(invoke($m,'MeasurementReading',154)===null && invoke($m,'MeasurementReading',153)['value']==0,'Zero handling not scoped to total');
+    invoke($m,'StoreVisualizationPoints',[154=>56301.3]);
+    invoke($m,'PublishMeasurements');
+    check(!isset(invoke($m,'WebRequestedDefinitions')[$ident]) && GetValue($object)==56301.3 && IPS_GetName($object)==='Mein Wärmezähler'
+        && $m->GetIDForIdent($ident)===$object,'Java recovery or object identity failed');
+};
+
+$tests['Pressure values retain hundredths in Java, tile and native presentation'] = static function():void {
+    $m=new Luxtronik();
+    $m->properties['IDListe']='[{"id":180,"enabled":true},{"id":181,"enabled":true}]';
+    foreach([180=>1843,181=>607] as $id=>$raw) {
+        $ident=invoke($m,'MeasurementIdent',$id);
+        $m->RegisterVariableFloat($ident,'Mein Druck '.$id,'',$id);
+        $objects[$id]=$m->GetIDForIdent($ident);
+        $readings[$id]=invoke($m,'convertValueBasedOnID',$raw,$id);
+    }
+    $m->ApplyChanges();
+    invoke($m,'StoreVisualizationPoints',$readings);
+    invoke($m,'PublishMeasurements');
+    foreach([180=>18.43,181=>6.07] as $id=>$expected) {
+        $oid=$objects[$id];
+        check(IPS_GetName($oid)==='Mein Druck '.$id && GetValue($oid)===$expected && IPS_GetVariablePresentation($oid)['DIGITS']===2
+            && invoke($m,'InternalReading',$id)['formatted']===$expected.' bar','Wrong pressure '.$id);
+    }
+    check(invoke($m,'convertValueBasedOnID',607,201)===6.1,'Unrelated pressure changed');
 };
 
 $failed=0;

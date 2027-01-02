@@ -81,12 +81,16 @@ trait LuxtronikDataSources
 
     private function MeasurementFromSource(string $ident,string $source): ?array
     {
-        return match($source) {
+        $reading = match($source) {
             'java'=>$this->GetCachedVisualizationPoint($ident),
             'websocket'=>$this->GetWebEEVPoint($ident),
             'modbus'=>$this->GetSHIVisualizationPoint($ident),
             default=>null
         };
+        // Some controllers report a permanent or transient zero for total heat.
+        // Treat it as missing so the next source can serve the same object.
+        if ($ident === self::DATA_POINT_CONFIG[154]['name'] && ($reading['value'] ?? 0) <= 0) return null;
+        return $reading;
     }
 
     private function InternalReading(int $id): ?array
