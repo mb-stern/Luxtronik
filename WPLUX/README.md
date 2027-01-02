@@ -359,6 +359,7 @@ Die interaktive Anlagengrafik zeigt die Wärmepumpe mit ihren aktuellen Messwert
 
 Weitere Neuerungen
 
+- Vorlaufmaximum (ID 244) in °C korrigiert. WebSocket ergänzt Bivalenzstufe (79) und Abschaltzeiten (111–115).
 - Aktive Reglerstörungen erscheinen einmalig im Symcon-Protokoll, mit Fehlercode und Beschreibung, soweit verfügbar. Das Modul meldet auch die Entwarnung.
 - Beim Modulupdate entfallen die Abbruchmeldungen für laufende Abfragen und Variablenmeldungen, wenn die Instanzschnittstelle kurzzeitig fehlt.
 - Umstellung von Variablenprofilen auf die neue Symcon-Variablendarstellung. Einheiten, Nachkommastellen und Schrittweiten stehen direkt an der Variable. Beim ersten „Übernehmen“ wird die neue Standarddarstellung auf die bestehenden Variablen angewendet.

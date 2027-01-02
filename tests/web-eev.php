@@ -530,6 +530,58 @@ $tests['diagnostic retains remote menu descriptors when information discovery fa
     },['noInfo'=>true,'remoteNavigation'=>'<item id="remote-v2"><name>Fernbedienung</name></item>','expectPages'=>[]]);
 };
 
+$tests['confirmed WebSocket fields use Java IDs and reject ambiguous shutdown slots'] = static function():void {
+    $m=new WebEEVTestModule();
+    $m->properties['WebSocketTimezone']='Europe/Zurich';
+    $m->properties['IDListe']='[{"id":79,"enabled":true,"preferredSource":"websocket"},{"id":111,"enabled":true,"preferredSource":"websocket"}]';
+    $dates=['02.01.27 10:45:51','01.01.27 19:20:30','01.01.27 11:40:09','01.01.27 00:55:02','31.12.26 10:45:38'];
+    $snapshot=['groups'=>[
+        ['name'=>'Anlagenstatus','fields'=>[
+            ['id'=>'1','name'=>'Bivalenz Stufe','raw'=>'1'],
+            ['id'=>'2','name'=>'Heizleistung Ist','raw'=>'0.00 kW'],
+            ['id'=>'3','name'=>'Leistungsaufnahme','raw'=>'0.00 kW']]],
+        ['name'=>'Abschaltungen','fields'=>array_map(static fn($d)=>['id'=>'1','name'=>$d,'raw'=>'keine Anf.'],$dates)]
+    ]];
+    $requested=invoke($m,'WebRequestedDefinitions');
+    check(isset($requested['Bivalenzstufe'],$requested['Zeitstempel_Abschaltung_0']),'New fields not requested');
+    $values=invoke($m,'MapWebSnapshot',$snapshot);
+    check($values['Bivalenzstufe']['value']===1,'Incorrect stage');
+    foreach ([1798710338,1798761302,1798800009,1798827630,1798883151] as $slot=>$time) {
+        check($values['Zeitstempel_Abschaltung_'.$slot]['value']===$time,'Wrong shutdown time for slot '.$slot);
+    }
+    foreach ([106,110,222,226,257,268] as $id) check(!isset(invoke($m,'WebDefinitions')[$id]),'Unconfirmed mapping '.$id);
+    $m->buffers['WebEEVCache']=json_encode(['source'=>invoke($m,'WebEEVSourceKey'),'updatedAt'=>time(),'values'=>$values]);
+    invoke($m,'PublishMeasurements');
+    check(GetValue($m->GetIDForIdent('Zeitstempel_Abschaltung_0'))===1798710338,'Timestamp not published');
+    $rows=$snapshot['groups'][1]['fields'];
+    $bad=$rows;$bad[1]['name']='31.02.27 19:20:30';
+    foreach ([$bad,array_reverse($rows),array_slice($rows,1),array_fill(0,5,$rows[0])] as $fields) {
+        $snapshot['groups'][1]['fields']=$fields;
+        $snapshot['groups'][0]['fields'][0]['raw']='1.5';
+        check(invoke($m,'MapWebSnapshot',$snapshot)===[],'Invalid history or fractional stage accepted');
+    }
+};
+
+$tests['maximum supply temperature uses degrees on all three sources and keeps legacy objects'] = static function():void {
+    $ident='Temperatur_VLMax';
+    foreach ([false,true] as $legacy) {
+        $m=new Luxtronik();
+        if($legacy) $m->RegisterVariableString($ident,'Mein Maximum');
+        $previous=@$m->GetIDForIdent($ident);
+        $java=invoke($m,'convertValueBasedOnID',605,244);
+        check($java===60.5,'Java scale');
+        invoke($m,'CreateOrUpdateVariable',$ident,$java,244);
+        $id=$m->GetIDForIdent($ident);
+        if($legacy) check($id===$previous && IPS_GetName($id)==='Mein Maximum' && GetValue($id)==='60.5','Lost existing string');
+        else check(IPS_GetVariable($id)['VariableType']===VARIABLETYPE_FLOAT && GetValue($id)===60.5,'New temperature type');
+        $web=invoke($m,'MapWebSnapshot',['groups'=>[['name'=>'Temperaturen','fields'=>[
+            ['id'=>'max','name'=>'Vorlauf max.','raw'=>'60.5°C']]]]]);
+        $point=invoke($m,'SHISelections')[244];
+        $modbus=invoke($m,'DecodeModbusValue',[605],$point['datatype'],$point['factor']);
+        check($web[$ident]['value']===$java && invoke($m,'SHIEngineeringValue',$point,$modbus)===$java,'Protocol scale mismatch');
+    }
+};
+
 $tests['WebSocket fault history reuses existing code and timestamp Idents with local dates and clears an empty log'] = static function():void {
     $module=new WebEEVTestModule();$module->properties['IPAddress']='127.0.0.1';$module->properties['WebSocketTimezone']='Europe/Zurich';
     $module->properties['IDListe']=json_encode([...array_map(static fn($id)=>['id'=>$id,'enabled'=>in_array($id,[95,97,100],true),'preferredSource'=>'websocket'],range(95,105)),['id'=>400020,'enabled'=>true]]);

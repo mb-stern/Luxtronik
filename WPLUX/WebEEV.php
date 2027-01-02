@@ -445,6 +445,7 @@ trait LuxtronikWebEEV
         67=>['Ablaufzeiten','WP Seit','duration'],68=>['Ablaufzeiten','ZWE1 seit','duration'],70=>['Ablaufzeiten','Netzeinschaltv.','duration'],
         71=>['Ablaufzeiten','SSP-Zeit','duration'],73=>['Ablaufzeiten','VD-Stand','duration'],74=>['Ablaufzeiten','HRM-Zeit','duration'],
         75=>['Ablaufzeiten','HRW-Zeit','duration'],76=>['Ablaufzeiten','TDI seit','duration'],77=>['Ablaufzeiten','Sperre WW','duration'],
+        79=>['Anlagenstatus','Bivalenz Stufe','stage'],
         151=>['Wärmemenge','Heizung','kWh'],152=>['Wärmemenge','Warmwasser','kWh'],154=>['Wärmemenge','Gesamt','kWh'],
         156=>['Ausgänge','AO 1','V'],157=>['Ausgänge','AO 2','V'],
         176=>['Temperaturen','Ansaug VD','°C'],178=>['Temperaturen','Überhitzung','K'],179=>['Temperaturen','Überhitzung Soll','K'],
@@ -497,6 +498,8 @@ trait LuxtronikWebEEV
             'label'=>self::DATA_POINT_CONFIG[$id]['name'],'field'=>$field,'native'=>$id];
         foreach(range(95,105) as $id) $result[$id]=['ident'=>self::DATA_POINT_CONFIG[$id]['name'],
             'label'=>self::DATA_POINT_CONFIG[$id]['name'],'field'=>['Fehlerspeicher','','fault'],'native'=>$id];
+        foreach(range(111,115) as $id) $result[$id]=['ident'=>self::DATA_POINT_CONFIG[$id]['name'],
+            'label'=>self::DATA_POINT_CONFIG[$id]['name'],'field'=>['Abschaltungen','','timestamp'],'native'=>$id];
         return $result;
     }
 
@@ -506,6 +509,7 @@ trait LuxtronikWebEEV
         foreach($this->WebDefinitions() as $id=>$definition) {
             if(!isset($definition['field'])) continue;
             [$menu,$name,$unit]=$definition['field'];
+            if($unit==='timestamp' || $unit==='fault') continue;
             $matches=[];
             foreach($snapshot['groups']??[] as $group) {
                 if($this->WebFieldKey($group['name'])!==$this->WebFieldKey($menu)) continue;
@@ -515,6 +519,9 @@ trait LuxtronikWebEEV
                     $text=str_replace([',',"\u{00a0}","\u{202f}"],['.',' ',' '],trim($field['raw']));
                     $value=null;
                     if($unit==='bool') $value=match(strtolower($text)) {'ein','on'=>true,'aus','off'=>false,default=>null};
+                    elseif($unit==='stage') {
+                        if (in_array($text,['1','2','3'],true)) $value=(int)$text;
+                    }
                     elseif($unit==='text') $value=trim($field['raw'])!==''?trim($field['raw']):null;
                     elseif($unit==='duration' && preg_match('/^(\d+):([0-5]\d):([0-5]\d)$/D',$text,$m)) {
                         $value=isset($definition['native'])?$this->convertValueBasedOnID((int)$m[1]*3600+(int)$m[2]*60+(int)$m[3],$id):((int)$m[1].'h '.(int)$m[2].'m');
@@ -528,13 +535,41 @@ trait LuxtronikWebEEV
                     if($value!==null) {
                         if($unit==='bool' && isset($definition['native']) && self::DATA_POINT_CONFIG[$id]['type']==='string') $value=(string)(int)$value;
                         $matches[]=['value'=>$value,'webId'=>$field['id'],'formatted'=>str_starts_with($unit,'duration')?(string)$value:$field['raw'],
-                            'unit'=>in_array($unit,['bool','duration','durationHM','count','text'],true)?'':$unit];
+                            'unit'=>in_array($unit,['bool','duration','durationHM','count','text','stage'],true)?'':$unit];
                     }
                 }
             }
             if(count($matches)===1) $values[$definition['ident']]=$matches[0];
         }
-        return $values+$this->MapWebFaults($snapshot);
+        return $values+$this->MapWebFaults($snapshot)+$this->MapWebShutdownTimes($snapshot);
+    }
+
+    private function WebHistoryTimestamp(string $text): ?int
+    {
+        if (!preg_match('/^\d{2}\.\d{2}\.\d{2}(?:\d{2})? \d{2}:\d{2}:\d{2}$/D', $text)) return null;
+        try {$timezone=new DateTimeZone($this->ReadPropertyString('WebSocketTimezone')?:date_default_timezone_get());}
+        catch(Throwable) {return null;}
+        $format=strlen($text)===17?'d.m.y H:i:s':'d.m.Y H:i:s';
+        $date=DateTimeImmutable::createFromFormat('!'.$format,$text,$timezone);
+        return $date!==false && $date->format($format)===$text ? $date->getTimestamp() : null;
+    }
+
+    private function MapWebShutdownTimes(array $snapshot): array
+    {
+        $groups=array_values(array_filter($snapshot['groups']??[],fn($group)=>
+            $this->WebFieldKey($group['name'])==='abschaltungen'));
+        // Only a complete newest-first history has a verified Java slot mapping.
+        if (count($groups)!==1 || count($groups[0]['fields'])!==5) return [];
+        $values=[];
+        $previous=null;
+        foreach (array_values($groups[0]['fields']) as $i=>$field) {
+            $timestamp=$this->WebHistoryTimestamp($field['name']);
+            if ($timestamp===null || ($previous!==null && $timestamp >= $previous)) return [];
+            $previous=$timestamp;
+            $values[self::DATA_POINT_CONFIG[115-$i]['name']]=[
+                'value'=>$timestamp,'formatted'=>$field['name'],'unit'=>'','webId'=>$field['id']];
+        }
+        return $values;
     }
 
     private function WebFaultRows(array $snapshot): ?array
@@ -556,20 +591,12 @@ trait LuxtronikWebEEV
     {
         $rows=$this->WebFaultRows($snapshot);
         if($rows===null) return [];
-        try {$timezone=new DateTimeZone($this->ReadPropertyString('WebSocketTimezone')?:date_default_timezone_get());}
-        catch(Throwable) {$timezone=null;}
         $values=[];
         foreach(range(0,4) as $i) {
             $row=$rows[$i]??null;
             if($row===null || $row['code']!==null) $values[self::DATA_POINT_CONFIG[100+$i]['name']]=[
                 'value'=>(string)($row['code']??0),'formatted'=>(string)($row['code']??0),'unit'=>'','webId'=>$row['webId']??''];
-            $timestamp=$row===null?0:null;
-            if($row!==null && $timezone!==null) {
-                $format=strlen($row['date'])===17?'!d.m.y H:i:s':'!d.m.Y H:i:s';
-                $date=DateTimeImmutable::createFromFormat($format,$row['date'],$timezone);
-                $errors=DateTimeImmutable::getLastErrors();
-                if($date!==false && ($errors===false || ($errors['warning_count']===0 && $errors['error_count']===0))) $timestamp=$date->getTimestamp();
-            }
+            $timestamp=$row===null?0:$this->WebHistoryTimestamp($row['date']);
             if($timestamp!==null) $values[self::DATA_POINT_CONFIG[95+$i]['name']]=[
                 'value'=>$timestamp,'formatted'=>$row['date']??'','unit'=>'','webId'=>$row['webId']??''];
         }

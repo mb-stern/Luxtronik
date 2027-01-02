@@ -20,8 +20,7 @@ unten in der Checkboxliste auswählbar. Bestehende Idents bleiben unverändert.
 
 Mit den bestätigten Beschriftungen der sechs Betriebsstundenzähler sind damit
 85 der 104 Berichtseinträge technisch zugeordnet. Zyklisch werden davon nur
-benötigte fehlende Werte übernommen. Bivalenzstufe und der leere Betriebszustand bleiben noch umzusetzen; die zwölf unten beschriebenen
-Zuordnungen bleiben offen. Die vollständige Diagnose liest weiterhin alle Seiten. Inzwischen sind auch die fünf
+benötigte fehlende Werte übernommen. Der spätere Abgleich mit V3.92.3 ist unten dokumentiert. Die vollständige Diagnose liest weiterhin alle Seiten. Inzwischen sind auch die fünf
 Fehlereinträge mit den bestehenden Zeitstempeln und Codes sowie der Sammel-ID 400020
 umgesetzt. Die tägliche Bestandsabfrage und die Konfigurationsdiagnose ermitteln
 die verfügbaren Seiten unabhängig von ausgewählten Messobjekten.
@@ -40,16 +39,37 @@ Wärmemenge Zusatzwärmeerzeuger, Wärmemenge seit angegebenem Datum, Wärmemeng
 seit Reset und GLT-Art. Die Kühlfreigabe-Restzeit ist kein Ersatz für den
 bestehenden booleschen Ident `Freigabe_Kuehlung`.
 
-Die zwölf offenen Einträge sind TFL1/TFL2, AIn 21/22, die beiden gleich benannten
-Wärmepumpentyp-Felder, Leistung Ist und fünf Abschaltungen. Bestehende Temperatur-,
-Analog-, Leistungs- und Typ-Idents sind mögliche Kandidaten, aber noch nicht
-eindeutig bestätigt. Bei Abschaltungen müssen Reihenfolge und Codeübersetzung
-(insbesondere „Halt“) geklärt werden; es existieren zwei alte Ident-Gruppen.
+## Abgleich mit V3.92.3 am 02.01.2027
 
-Die vorher gemeldeten 66 automatischen Zuordnungen enthielten einen Fehler:
-„Freig. ZWE“ wurde Java-ID 78 (`Waermepumpentyp`) zugewiesen. Diese Zuordnung
-ist entfernt. An diesem Ausgangsstand blieben 65 korrekte automatische Zuordnungen; für die übrigen
-39 Berichtseinträge war noch Umsetzung bzw. Prüfung erforderlich.
+Die Gegenprobe mit Java 3004 und den WebSocket-Informationsseiten ergab folgende Zuordnungen.
+
+| Modul-ID | WebSocket | Prüfung |
+|---|---|---|
+| 79 | Anlagenstatus → Bivalenz Stufe | Beide Schnittstellen meldeten Stufe 1. Gültige Stufen sind 1 bis 3. |
+| 111–115 | Abschaltungen → Zeitpunkte | Alle fünf Zeitpunkte stimmten sekundengenau überein. Der neueste Eintrag entspricht ID 115, der älteste ID 111. |
+| 244 | Temperaturen → Vorlauf max. | Java 600 entspricht 60,0 °C über WebSocket und Modbus IR 10112. Nur der Java-Rohwert wird im Java-Konverter durch zehn geteilt. |
+
+Bei den Abschaltungen werden nur fünf gültige, streng absteigend sortierte
+Zeitpunkte übernommen. Die Modulkonfiguration bestimmt die Zeitzone.
+Der beobachtete Grund war bei allen fünf Einträgen derselbe. Eine allgemeine
+Codeübersetzung für IDs 106–110 ist damit nicht belegt. Die Kachel verwendet
+weiterhin die zusammengehörigen Java-Zeiten und -Gründe. Für die zweite
+Gruppe von Zeitstempeln (222–226) ist keine Zuordnung bestätigt.
+
+Neu angelegte Variablen für ID 244 sind Gleitkommazahlen mit Temperaturdarstellung.
+Vorhandene Textvariablen behalten Typ, Ident und Objekt-ID und bekommen den
+korrigierten Zahlenwert als Text. Archivierte Werte werden nicht umgerechnet.
+
+Die Leistungsmessungen 257 und 268 lagen beim Abgleich im Stillstand bei null.
+Für eine WebSocket-Zuordnung fehlt eine Messung unter Last. TFL1/TFL2,
+AIn 21/22, die beiden Wärmepumpentyp-Felder und der leere Betriebszustand
+bleiben offen. Abweichungen bei 151, 154 und 189 sind kein Beleg für eine
+andere Skalierung.
+
+Die [Java-3004-Tabelle](https://github.com/strahl/Home-Assistant-Luxtronik/blob/master/3004.md)
+und [Bounis Protokollbeschreibung](https://github.com/Bouni/Luxtronik-2/blob/master/documentation.md)
+sind ergänzende Community-Quellen. Die WebSocket-Zuordnung beruht auf dem
+Vergleich mit den Reglerdaten.
 
 ## Schreibbefehle
 

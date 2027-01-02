@@ -2272,7 +2272,7 @@ class Luxtronik extends IPSModuleStrict
         241 => ['name' => 'Steuersignal_Umwaelzpumpe_2', 'type' => 'float', 'profile' => '~Valve.F', 'conversion' => 'factor', 'factor' => 1, 'decimals' => 1],
         242 => ['name' => 'HUP_Temp_Spread_Soll', 'type' => 'float', 'profile' => '~Temperature.Difference', 'conversion' => 'minus_correction', 'factor' => 0.1, 'decimals' => 1],
         243 => ['name' => 'HUP_Temp_Spread_Ist', 'type' => 'float', 'profile' => '~Temperature.Difference', 'conversion' => 'minus_correction', 'factor' => 0.1, 'decimals' => 1],
-        244 => ['name' => 'Temperatur_VLMax', 'type' => 'string', 'profile' => '', 'conversion' => 'factor', 'factor' => 1, 'decimals' => 1],
+        244 => ['name' => 'Temperatur_VLMax', 'type' => 'float', 'profile' => '~Temperature', 'conversion' => 'minus_correction', 'factor' => 0.1, 'decimals' => 1],
         245 => ['name' => 'Temperatur_VLMax_2', 'type' => 'string', 'profile' => '', 'conversion' => 'factor', 'factor' => 1, 'decimals' => 1],
         246 => ['name' => 'SEC_EVi', 'type' => 'string', 'profile' => '', 'conversion' => 'factor', 'factor' => 1, 'decimals' => 1],
         247 => ['name' => 'SEC_EEV', 'type' => 'string', 'profile' => '', 'conversion' => 'factor', 'factor' => 1, 'decimals' => 1],

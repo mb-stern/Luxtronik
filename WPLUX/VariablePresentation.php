@@ -301,7 +301,7 @@ trait LuxtronikVariablePresentation
     {
         $type = $point['type'];
         $profile = $point['profile'];
-        if ($id >= 203 && $id <= 207) {
+        if (($id >= 203 && $id <= 207) || $id === 244) {
             // Early releases stored these temperatures in string variables.
             $existing = @$this->GetIDForIdent($ident);
             if ($existing !== false && IPS_GetVariable($existing)['VariableType'] === VARIABLETYPE_STRING) {
