@@ -64,6 +64,7 @@ class Luxtronik extends IPSModuleStrict
         $this->RegisterPropertyInteger('kwin', 0);
         $this->RegisterPropertyInteger('kwhin', 0);
         $this->RegisterPropertyInteger('kwhout', 0);
+        $this->RegisterPropertyBoolean('JAZAnnualReset', false);
         $this->RegisterPropertyInteger('HZ_TimerWeekVisible', 0);
         $this->RegisterPropertyInteger('HZ_TimerWeekendVisible', 0);
         $this->RegisterPropertyInteger('HZ_TimerDayVisible', 0);
@@ -77,6 +78,9 @@ class Luxtronik extends IPSModuleStrict
         $this->RegisterAttributeFloat("start_kwh_in", 0);
         $this->RegisterAttributeString('JAZMeters', '');
         $this->RegisterAttributeInteger('JAZSince', 0);
+        $this->RegisterAttributeInteger('JAZLastReset', 0);
+        $this->RegisterAttributeString('JAZHeatCounters', '');
+        $this->RegisterAttributeInteger('JAZNextResetYear', 0);
         $this->RegisterAttributeString('LoggedControllerFault', '');
 
         // Timer für Aktualisierung registrieren
@@ -175,6 +179,13 @@ class Luxtronik extends IPSModuleStrict
             $this->LogMessage('Ungültige Auswahlliste ' . $invalid . '. Variablen bleiben erhalten. Bitte die gesicherte Konfiguration wiederherstellen.', KL_ERROR);
             return;
         }
+        // Preserve a pending year change across restarts, even after an outage.
+        $next = $this->ReadAttributeInteger('JAZNextResetYear');
+        if (!$this->ReadPropertyBoolean('JAZAnnualReset')) {
+            if ($next) $this->WriteAttributeInteger('JAZNextResetYear', 0);
+        } elseif (!$next) {
+            $this->WriteAttributeInteger('JAZNextResetYear', (int)date('Y') + 1);
+        }
         $this->SyncWebVariableSelection();
         $this->UpdateStoredVariablePresentations();
         $this->RefreshVisualization(true);
@@ -204,7 +215,7 @@ class Luxtronik extends IPSModuleStrict
         $tempsetVisible = $this->SharedNumericControlEnabled('Anpassung_Temp');
         $wwsetVisible = $this->SharedNumericControlEnabled('Anpassung_WW');
         $rbesetVisible = $this->SharedNumericControlEnabled('Anpassung_RBE');
-        $jazVarId = $this->ReadPropertyInteger('kwhin');
+        $jazVarId = $this->ExternalMeterID('kwhin');
         $hz_timerWeekVisible = $this->ReadPropertyInteger('HZ_TimerWeekVisible');
         $hz_timerWeekendVisible = $this->ReadPropertyInteger('HZ_TimerWeekendVisible');
         $hz_timerDayVisible = $this->ReadPropertyInteger('HZ_TimerDayVisible');
@@ -1141,6 +1152,7 @@ class Luxtronik extends IPSModuleStrict
                             'caption' => 'JAZ & COP berechnen',
                             'bold'    => true
                         ],
+                        ['type' => 'Label', 'caption' => 'COP: Wärmeleistung (ID 257) geteilt durch Eingangsleistung. JAZ: Wärmemenge geteilt durch Eingangsenergie im Messzeitraum.'],
                         [
                             'type'  => 'RowLayout',
                             'items' => [
@@ -1157,16 +1169,28 @@ class Luxtronik extends IPSModuleStrict
                                 [
                                     'type'    => 'SelectVariable',
                                     'name'    => 'kwhout',
-                                    'caption' => 'Externer Wärmemengenzähler für JAZ (kWh)'
+                                    'caption' => 'Externe Wärmemenge in kWh (leer = intern ID 151 + 152)'
+                                ]
+                            ]
+                        ],
+                        [
+                            'type'  => 'RowLayout',
+                            'items' => [
+                                [
+                                    'type'    => 'CheckBox',
+                                    'name'    => 'JAZAnnualReset',
+                                    'caption' => 'JAZ zum Jahreswechsel automatisch zurücksetzen'
                                 ],
                                 [
                                     'type'    => 'Button',
                                     'label'   => 'JAZ-Berechnung zurücksetzen',
+                                    'confirm' => 'JAZ wirklich zurücksetzen? Mit den nächsten gültigen Zählerständen beginnt ein neuer Messzeitraum. Archivdaten bleiben erhalten.',
                                     'onClick' => 'WPLUX_reset_jaz($id);'
                                 ]
                             ]
                         ],
-                        ['type' => 'Label', 'caption' => $this->JAZPeriodCaption()]
+                        ['type' => 'Label', 'name' => 'JAZResetInfo', 'caption' => $this->JAZResetCaption()],
+                        ['type' => 'Label', 'name' => 'JAZPeriodInfo', 'caption' => $this->JAZPeriodCaption()]
                     ]
                 ],
 
@@ -1317,7 +1341,7 @@ class Luxtronik extends IPSModuleStrict
         $JavaWerte = count($daten_raw);
         $graphicPoints = $this->HybridMeasurementIDs();
         // Keep both heat counters from the same Java frame without extra requests.
-        if (!$this->ReadPropertyInteger('kwhout')) $graphicPoints += [151=>true, 152=>true];
+        if (!$this->ExternalMeterID('kwhout')) $graphicPoints += [151=>true, 152=>true];
         $graphicValues = [];
 
         // Alle Werte einmal durchgehen
@@ -1810,7 +1834,7 @@ class Luxtronik extends IPSModuleStrict
     private function calc_cop(string $mode, float $value): void
     {
         $copfaktorVariableID = @$this->GetIDForIdent('copfaktor');
-        $kwInVarId = $this->ReadPropertyInteger('kwin');
+        $kwInVarId = $this->ExternalMeterID('kwin');
 
         if ($mode !== 'cop' || $copfaktorVariableID === false) return;
         if($kwInVarId > 0 && IPS_VariableExists($kwInVarId)) {
@@ -1835,15 +1859,35 @@ class Luxtronik extends IPSModuleStrict
         $this->SendDebug('COP-Faktor', "Faktor: $cop berechnet (kw_in=$kw_in, Wärmeleistung=$value)", 0);
     }
 
+    private function ExternalMeterID(string $property): int
+    {
+        // SelectVariable can save 1 for "Kein(e)". Keep unavailable real IDs intact.
+        $id = $this->ReadPropertyInteger($property);
+        return $id === 1 ? 0 : $id;
+    }
+
+    private function JAZResetCaption(): string
+    {
+        $last = $this->ReadAttributeInteger('JAZLastReset');
+        return 'Letzter JAZ-Reset: ' . ($last ? date('d.m.Y H:i:s', $last) : 'noch keiner erfasst');
+    }
+
+    private function UpdateJAZLabels(): void
+    {
+        $this->UpdateFormField('JAZResetInfo', 'caption', $this->JAZResetCaption());
+        $this->UpdateFormField('JAZPeriodInfo', 'caption', $this->JAZPeriodCaption());
+    }
+
     private function JAZPeriodCaption(): string
     {
-        $input = $this->ReadPropertyInteger('kwhin');
-        $output = $this->ReadPropertyInteger('kwhout');
+        $input = $this->ExternalMeterID('kwhin');
+        $output = $this->ExternalMeterID('kwhout');
         if ((!$input && $this->MeasurementReading(110310) === null) || ($input && $this->EnergyCounter($input) === null)
             || ($output && $this->EnergyCounter($output) === null)) {
             return 'Kein aktueller Zählerstand für die Arbeitszahl. Ein vorhandener Wert bleibt unverändert.';
         }
         $since = $this->ReadAttributeInteger('JAZSince');
+        if (!$since && $this->ReadAttributeInteger('JAZLastReset')) return 'Warte auf die nächsten gültigen Zählerstände.';
         if (!$since) return 'Arbeitszahl seit dem letzten Abgleich. Bei einem Zählerwechsel beginnt ein neuer Zeitraum.';
         return 'Arbeitszahl seit ' . date('d.m.Y H:i', $since) . (time() < strtotime('+1 year', $since)
             ? ' (noch kein volles Jahr).' : ' (gesamter Zeitraum).');
@@ -1858,8 +1902,8 @@ class Luxtronik extends IPSModuleStrict
 
     private function RefreshJAZ(): void
     {
-        $input = $this->ReadPropertyInteger('kwhin');
-        $output = $this->ReadPropertyInteger('kwhout');
+        $input = $this->ExternalMeterID('kwhin');
+        $output = $this->ExternalMeterID('kwhout');
         // A configured but unavailable meter never falls back to a different counter.
         if ($input) {
             $in = $this->EnergyCounter($input);
@@ -1877,6 +1921,16 @@ class Luxtronik extends IPSModuleStrict
             if (!is_numeric($heat) || !is_numeric($water) || $heat < 0 || $water < 0) return;
             $out = (float)$heat + (float)$water;
             if (!is_finite($out) || $out <= 0) return;
+            // A permanently unused circuit may report zero. A previously active
+            // counter dropping to zero must not distort the sum or a new baseline.
+            $device = $this->ReadPropertyString('IPAddress');
+            $seen = json_decode($this->ReadAttributeString('JAZHeatCounters'), true);
+            if (($seen['device'] ?? null) === $device
+                && (($seen['heat'] && $heat == 0) || ($seen['water'] && $water == 0))) return;
+            $active = ['device'=>$device, 'heat'=>$heat > 0, 'water'=>$water > 0];
+            if ($active !== $seen) {
+                $this->WriteAttributeString('JAZHeatCounters', json_encode($active, JSON_THROW_ON_ERROR));
+            }
         }
 
         if (@$this->GetIDForIdent('jazfaktor') === false) {
@@ -1889,10 +1943,19 @@ class Luxtronik extends IPSModuleStrict
         // Prior versions could only have a baseline from an external input.
         $changed = $previous === '' ? !$input : $previous !== $meters;
         if ($previous !== $meters) $this->WriteAttributeString('JAZMeters', $meters);
-        if ($changed || $startIn <= 0 || $startOut <= 0) {
+        $now = time();
+        $year = (int)date('Y', $now);
+        $next = $this->ReadAttributeInteger('JAZNextResetYear');
+        $annual = $this->ReadPropertyBoolean('JAZAnnualReset') && $next > 0 && $year >= $next;
+        if ($annual || $changed || $startIn <= 0 || $startOut <= 0) {
             $this->WriteAttributeFloat('start_kwh_in', (float)$in);
             $this->WriteAttributeFloat('start_value_out', $out);
-            $this->WriteAttributeInteger('JAZSince', time());
+            $this->WriteAttributeInteger('JAZSince', $now);
+            if ($annual) {
+                $this->WriteAttributeInteger('JAZLastReset', $now);
+                $this->WriteAttributeInteger('JAZNextResetYear', $year + 1);
+            }
+            $this->UpdateJAZLabels();
             $this->SetValueIfChanged('jazfaktor', 0);
             $this->SendDebug('JAZ', 'Neuer Abgleich für ' . ($input ? 'Variable ' . $input : 'ID 110310 über ' . $reading['source']), 0);
             return;
@@ -1906,6 +1969,12 @@ class Luxtronik extends IPSModuleStrict
         $this->WriteAttributeFloat('start_kwh_in', 0);
         $this->WriteAttributeFloat('start_value_out', 0);
         $this->WriteAttributeInteger('JAZSince', 0);
+        $now = time();
+        $this->WriteAttributeInteger('JAZLastReset', $now);
+        if ($this->ReadPropertyBoolean('JAZAnnualReset')) {
+            $this->WriteAttributeInteger('JAZNextResetYear', (int)date('Y', $now) + 1);
+        }
+        $this->UpdateJAZLabels();
         $this->SendDebug("JAZ-Reset", "Der Reset der Start-Werte zur JAZ-Berechnung wurde durchgeführt", 0);
     }
 

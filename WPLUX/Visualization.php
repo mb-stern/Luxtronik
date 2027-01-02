@@ -810,9 +810,9 @@ HTML;
         $input = $this->GetVisualizationPointData('InputPower');
         if ($input !== null) {
             $power = $this->VisualizationPowerReading($input,
-                $input['variableId'] > 0 && $input['variableId'] === $this->ReadPropertyInteger('kwin') ? 'kW' : 'W');
+                $input['variableId'] > 0 && $input['variableId'] === $this->ExternalMeterID('kwin') ? 'kW' : 'W');
             if ($power !== null) {
-                $copSource = $input['variableId'] > 0 && $input['variableId'] === $this->ReadPropertyInteger('kwin');
+                $copSource = $input['variableId'] > 0 && $input['variableId'] === $this->ExternalMeterID('kwin');
                 $power['source'] = $copSource ? 'cop' : 'luxtronik';
                 $power['sourceLabel'] = $copSource ? 'COP-Leistungsquelle: ' . IPS_GetName($input['variableId'])
                     : 'Luxtronik: Leistungsaufnahme (ID 268; übertragener Wert, keine bestätigte Strommessung)';
@@ -4175,7 +4175,7 @@ SYMC0N_HEATPUMP_JAVASCRIPT;
     private function GetVisualizationVariableID(string $property): int
     {
         if ($property === 'InputPower') {
-            $id = $this->ReadPropertyInteger('kwin');
+            $id = $this->ExternalMeterID('kwin');
             if ($id > 0 && IPS_VariableExists($id)) return $id;
         }
         if (preg_match('/^(SupplyTemperatureHeating|RefluxTemperatureHeating|HeatingCircuitPumpRunning|HeatingCircuitPumpValue)([1-3])$/D', $property, $match)
@@ -4651,7 +4651,7 @@ SYMC0N_HEATPUMP_JAVASCRIPT;
             return $this->GetWebEEVPoint($property==='EEVHeatingOpening'?'EEV_Heizen':'EEV_Kuehlen');
         }
         if ($property === 'InputPower') {
-            $id = $this->ReadPropertyInteger('kwin');
+            $id = $this->ExternalMeterID('kwin');
             if ($id > 0 && IPS_VariableExists($id)) {
                 return ['variableId'=>$id,'ident'=>(string)(IPS_GetObject($id)['ObjectIdent'] ?? ''),'value'=>GetValue($id),
                     'formatted'=>GetValueFormatted($id),'unit'=>$this->GetVariableUnit($id),'binary'=>false];

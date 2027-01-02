@@ -286,7 +286,7 @@ trait LuxtronikModbusSHI
         }
         $ids[18]=true; // Effective DHW target is always needed for native control feedback.
         $ids[257]=true;$ids[268]=true;
-        if ($this->ReadPropertyInteger('kwhin')>0) {$ids[151]=true;$ids[152]=true;}
+        if ($this->ExternalMeterID('kwhin')>0) {$ids[151]=true;$ids[152]=true;}
         return $ids;
     }
 

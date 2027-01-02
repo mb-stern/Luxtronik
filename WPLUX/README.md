@@ -305,6 +305,15 @@ Als Wärmemenge dient der ausgewählte externe Wärmezähler oder bei leerem Fel
 Summe von Heizung und Warmwasser (151 + 152). Enthält der Stromverbrauch weitere
 Betriebsarten wie Kühlung, kann dies die Arbeitszahl verringern.
 Fehlt ein gewählter Zähler, bleiben Objekt und letzter Wert erhalten.
+Die JAZ überspringt einen Stromzählerstand von null. Meldet ein zuvor positiver
+interner Wärmezähler für Heizung oder Warmwasser null, wartet auch der
+Jahreswechsel auf gültige Werte. Ein dauerhaft ungenutzter Kreis darf null liefern.
+
+Der manuelle JAZ-Reset erfordert eine Bestätigung im Formular. Das Datum des
+letzten Resets bleibt auch bei fehlenden Zählerständen sichtbar. Die Option
+„JAZ zum Jahreswechsel automatisch zurücksetzen“ ist standardmässig aus.
+Ist sie aktiv, startet die Messung mit dem ersten gültigen Zählerpaar im neuen
+Jahr. Bei einer Unterbrechung verschiebt sich der Start bis zur nächsten Messung.
 
 Bei einem Wechsel der Zähler oder nach „JAZ-Berechnung zurücksetzen“ beginnt mit
 dem ersten gültigen Wertepaar ein neuer Zeitraum. Der Faktor startet bei 0 und
@@ -320,7 +329,7 @@ Instanzkonfiguration wiederherstellen. Eine fehlende Zeile gilt nicht als Abwahl
 
 ### 8. Versionen
 
-Version 5.0 (in Vorbereitung, Stand 28.12.2026)
+Version 5.0 (in Vorbereitung, Stand 02.01.2027)
 
 Neue Symcon-Kachel mit Wärmepumpengrafik
 
@@ -340,6 +349,8 @@ Weitere Neuerungen
 - WebSocket liest über XML und JSON auch Werte aus dem Energiemonitor, EEV-Werte und die Fehlerhistorie. Diagnoseberichte für WebSocket und Modbus lassen sich herunterladen.
 - SHI bietet eigene Steuervariablen für die externe Regelung. Beim Senden setzt das Modul den benötigten Modus, prüft Freigaben und Grenzen und liest den Wert zur Bestätigung zurück. Temperaturen, Offsets und Leistungsgrenzen lassen sich in 0,1er-Schritten einstellen.
 - Bei fehlender externer Leistungsquelle berechnet das Modul den COP automatisch mit der internen elektrischen Leistungsaufnahme (Java-ID 268).
+- COP und JAZ nutzen bei „Kein(e)“ die im Formular genannten internen IDs.
+- JAZ-Reset mit Bestätigung, Datum und optionaler Automatik zum Jahreswechsel.
 - JAZ mit internem Stromzähler (ID 110310) auch über WebSocket ohne SHI. Externe Zähler haben Vorrang. Bei Zählerwechsel beginnt ein neuer Messzeitraum.
 - Symcon übernimmt Anmeldung und Bedienung des Reglerdisplays. Die Kachel funktioniert auch über HTTPS ohne erneute Passworteingabe. Pfeiltasten und Bildaktualisierung arbeiten wieder unabhängig.
 - SHI-Schreibfreigaben gelten standardmässig pro ausgewähltem Ziel. Java-Zeitprogramme nutzen eine gemeinsame Abfrage und prüfen die Parameternummern.
