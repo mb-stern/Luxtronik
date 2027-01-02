@@ -53,11 +53,17 @@ Das Debugprotokoll zeigt für denselben Abfragezyklus folgende Zählerstände.
 | Warmwasser | `0xce8a64` | 8.588,2 kWh | 46,1 kWh |
 
 Hier stimmen sogar Feldname und Einheit überein. Erst die Seite unterscheidet
-die abgegebene Wärme vom verbrauchten Strom. Für die JAZ ordnet das Modul
-die Wärmemenge den Modul-IDs 151 und 152 und den Stromverbrauch den Modul-IDs
-110312 und 110314 zu. Die Hex-IDs allein sind daher kein eindeutiger Schlüssel.
-Die gezeigten Kennungen stammen aus dieser Messung und können bei anderen
-Reglern oder Firmwareständen abweichen.
+die abgegebene Wärme vom verbrauchten Strom. Die Hex-IDs allein sind daher
+kein eindeutiger Schlüssel.
+
+Die WebSocket-Feld-IDs können sich auch am selben Regler **im laufenden Betrieb**
+ändern. Bei der nächsten dokumentierten Abfrage um 10:53:48 Uhr meldete derselbe
+Regler auf beiden Seiten `0xef30b4` für Heizung und `0xf3d59c` für Warmwasser.
+
+**Die Modul-IDs in der Istwertliste bleiben gleich.** Für Heizung und Warmwasser
+gelten weiterhin 151 und 152 für die Wärmemenge sowie 110312 und 110314 für den
+Stromverbrauch. Die Auswahl der Istwerte und der bevorzugten Datenquellen bleibt
+bei einem Wechsel der WebSocket-Feld-IDs erhalten.
 
 ## Diagnose in der Instanzkonfiguration
 
