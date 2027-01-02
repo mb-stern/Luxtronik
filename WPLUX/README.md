@@ -80,6 +80,12 @@ die gemeinsame Quellenwahl ein. Für alle passenden Messwerte übernehmen
 ändert nur Werte mit einer passenden Zuordnung; die übrigen behalten ihre Quelle.
 Die Sammelauswahl betrifft ausschließlich das Lesen der Istwerte.
 
+Die Quellenwahl gilt nur für die angelegten Istwertvariablen. Für interne
+Messwerte und die Kachel bevorzugt das Modul ausser bei der JAZ-Wärmemenge Java, danach
+WebSocket und zuletzt Modbus, soweit verfügbar. Explizit konfigurierte externe
+Quellen bleiben erhalten. Die Kachel kann daher einen anderen Wert anzeigen
+als die zugehörige Variable.
+
 Bestätigte Gegenstücke verwenden dieselbe Variable. Bei Ausfall der bevorzugten
 Quelle können zugeordnete Ersatzquellen einspringen; nach Erholung wird wieder
 die bevorzugte Quelle verwendet. Gespeicherte Einstellungen bleiben dabei
@@ -260,7 +266,7 @@ entsprechend einschränken. Die Verbindung von Symcon zum Regler auf Port 8214
 ist unverschlüsselt und gehört in ein vertrautes Netz. Der separate Link zum
 Original-Webinterface öffnet weiterhin die Reglerseite im Browser.
 
-Die Grafik übernimmt die im Modul berechneten COP-/JAZ-Variablen und nutzt die
+Die Grafik zeigt COP und JAZ direkt aus der internen Berechnung und nutzt die
 volle Kachelfläche. Ab Symcon 9.1 kann die Titelzeile in den visuellen Einstellungen
 ausgeblendet werden. Ältere Versionen verwenden weiterhin die bisherige HTML-Darstellung.
 Die Soll-Innentemperatur wird mit einer Nachkommastelle und °C angezeigt.
@@ -294,17 +300,38 @@ Beim Übernehmen und im normalen Zyklus teilen sich Zeitprogramme und Java-Steue
 eine Parameterabfrage. Die Zeitprogramme umfassen 223–282 und 406–505. Der wirksame
 Warmwasser-Sollwert stammt weiterhin aus der Istwertabfrage.
 
-Für die Arbeitszahl hat der gewählte externe Stromzähler Vorrang. Bei leerem Feld
-wird die elektrische Gesamtenergie (ID 110310, kWh) über WebSocket unter
-„Leistungsaufnahme → Gesamt“ abgefragt. Ein bereits über Modbus gelesener Wert
-derselben ID kann ebenfalls verwendet werden. Eine SHI-Schreibfreigabe ist dafür
-nicht erforderlich. Vor dem Umstellen prüfen, ob der Regler den Zähler liefert.
-Die Shelly- oder andere externe Variable kann im Objektbaum erhalten bleiben.
+Die JAZ teilt die erzeugte Wärme durch den verbrauchten Strom im selben
+Messzeitraum. Für beide Seiten zählen jeweils Heizung und Warmwasser.
 
-Als Wärmemenge dient der ausgewählte externe Wärmezähler oder bei leerem Feld die
-Summe von Heizung und Warmwasser (151 + 152). Enthält der Stromverbrauch weitere
-Betriebsarten wie Kühlung, kann dies die Arbeitszahl verringern.
-Fehlt ein gewählter Zähler, bleiben Objekt und letzter Wert erhalten.
+| Messwert in kWh | Heizung | Warmwasser |
+|---|---|---|
+| Wärme | 151 | 152 |
+| Strom | 110312 | 110314 |
+
+Für die JAZ liest das Modul die Wärmezähler 151 und 152 bevorzugt über WebSocket.
+Fehlt dort ein Wert, verwendet es beide Java-Werte. Der Messbeginn und die
+Startwerte bleiben beim Protokollwechsel erhalten.
+
+Das Modul verwendet die Zuwächse beider Summen. Die internen Zähler für Kühlung
+und die Gesamtzähler 154 und 110310 gehen nicht in die Berechnung ein.
+Beim Wechsel vom bisherigen internen Gesamtstromzähler auf die Einzelzähler
+beginnt mit den ersten vollständigen Werten ein neuer Messzeitraum.
+
+Externe Zähler haben für Strom und Wärme unabhängig voneinander Vorrang.
+Sie sollten jeweils nur Heizung und Warmwasser erfassen. Bei reinem Java-Betrieb
+ist ein externer Stromzähler in kWh erforderlich. Die internen Stromzähler
+stehen je nach Regler über WebSocket oder Modbus zur Verfügung. Dafür müssen
+keine Messwertvariablen angelegt und keine SHI-Schreibzugriffe aktiviert werden.
+
+Fehlt ein benötigter Zähler, bleibt der bisherige JAZ-Wert erhalten. Das gilt
+auch bei einem vorübergehenden Nullstand eines zuvor positiven Teilzählers.
+Ein ungenutzter Kreis darf dauerhaft null liefern.
+
+Der manuelle JAZ-Reset erfordert eine Bestätigung im Formular. Das Datum des
+letzten Resets bleibt auch bei fehlenden Zählerständen sichtbar. Die Option
+„JAZ zum Jahreswechsel automatisch zurücksetzen“ ist standardmässig aus.
+Ist sie aktiv, startet die Messung mit dem ersten gültigen Zählerpaar im neuen
+Jahr. Bei einer Unterbrechung verschiebt sich der Start bis zur nächsten Messung.
 
 Bei einem Wechsel der Zähler oder nach „JAZ-Berechnung zurücksetzen“ beginnt mit
 dem ersten gültigen Wertepaar ein neuer Zeitraum. Der Faktor startet bei 0 und
@@ -320,7 +347,7 @@ Instanzkonfiguration wiederherstellen. Eine fehlende Zeile gilt nicht als Abwahl
 
 ### 8. Versionen
 
-Version 5.0 (Beta, Stand 28.12.2026)
+Version 5.0 (Beta, Stand 02.01.2027)
 
 Neue Symcon-Kachel mit Wärmepumpengrafik
 
@@ -340,8 +367,12 @@ Weitere Neuerungen
 - WebSocket liest über XML und JSON auch Werte aus dem Energiemonitor, EEV-Werte und die Fehlerhistorie. Diagnoseberichte für WebSocket und Modbus lassen sich herunterladen.
 - SHI bietet eigene Steuervariablen für die externe Regelung. Beim Senden setzt das Modul den benötigten Modus, prüft Freigaben und Grenzen und liest den Wert zur Bestätigung zurück. Temperaturen, Offsets und Leistungsgrenzen lassen sich in 0,1er-Schritten einstellen.
 - Bei fehlender externer Leistungsquelle berechnet das Modul den COP automatisch mit der internen elektrischen Leistungsaufnahme (Java-ID 268).
-- JAZ mit internem Stromzähler (ID 110310) auch über WebSocket ohne SHI. Externe Zähler haben Vorrang. Bei Zählerwechsel beginnt ein neuer Messzeitraum.
-- Reglerdisplay über Symcon ohne erneute Passworteingabe. Die Pfeiltasten reagieren unabhängig von der Bildaktualisierung.
+- COP und JAZ nutzen bei „Kein(e)“ die im Formular genannten internen IDs.
+- JAZ-Reset mit Bestätigung, Datum und optionaler Automatik zum Jahreswechsel.
+- JAZ für Heizung und Warmwasser ohne Kühlung (151 + 152 und 110312 + 110314). Externe Zähler haben Vorrang.
+- Interne Messwerte und Kachel bevorzugen Java unabhängig von der Variablenliste.
+- JAZ-Wärmezähler 151 und 152 bevorzugen WebSocket, danach Java. Kein JAZ-Reset beim Wechsel.
+- Symcon übernimmt Anmeldung und Bedienung des Reglerdisplays. Die Kachel funktioniert auch über HTTPS ohne erneute Passworteingabe. Pfeiltasten und Bildaktualisierung arbeiten wieder unabhängig.
 - SHI-Schreibfreigaben gelten standardmässig pro ausgewähltem Ziel. Java-Zeitprogramme nutzen eine gemeinsame Abfrage und prüfen die Parameternummern.
 - Fehlerhafte Auswahllisten lassen bestehende Variablen unverändert. Bei fehlendem Stromzähler bleibt der letzte JAZ-Wert erhalten.
 

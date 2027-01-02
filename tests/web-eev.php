@@ -428,7 +428,10 @@ $tests['fourteen additional fields have stable selectable IDs correct types and 
         invoke($module,'UpdateWebEEV');
         $values=json_decode($module->GetWebSocketData(),true)['values'];
         $definitions=invoke($module,'WebDefinitions');
-        $expectedKeys=array_map(static fn($id)=>$definitions[$id]['ident'],range(400001,400019));
+        $expectedKeys=array_map(static fn($id)=>$definitions[$id]['ident'],[151,152,...range(400001,400019)]);
+        foreach ([151,152] as $id) {
+            check(@$module->GetIDForIdent($definitions[$id]['ident'])===false,'Internal JAZ read published a heat counter');
+        }
         $actualKeys=array_keys($values);sort($expectedKeys);sort($actualKeys);
         check($actualKeys===$expectedKeys,'Selected additional fields incomplete or unrequested values polled');
         foreach(range(400001,400019) as $selection) {
@@ -529,7 +532,7 @@ $tests['diagnostic retains remote menu descriptors when information discovery fa
 
 $tests['WebSocket fault history reuses existing code and timestamp Idents with local dates and clears an empty log'] = static function():void {
     $module=new WebEEVTestModule();$module->properties['IPAddress']='127.0.0.1';$module->properties['WebSocketTimezone']='Europe/Zurich';
-    $module->properties['IDListe']=json_encode([...array_map(static fn($id)=>['id'=>$id,'enabled'=>in_array($id,[95,100],true),'preferredSource'=>'websocket'],range(95,105)),['id'=>400020,'enabled'=>true]]);
+    $module->properties['IDListe']=json_encode([...array_map(static fn($id)=>['id'=>$id,'enabled'=>in_array($id,[95,97,100],true),'preferredSource'=>'websocket'],range(95,105)),['id'=>400020,'enabled'=>true]]);
     $module->RegisterVariableString('Fehlercode_Fehler_0','Mein Fehlercode','');$old=$module->GetIDForIdent('Fehlercode_Fehler_0');
     invoke($module,'SetBuffer','JavaAvailability',json_encode(['source'=>invoke($module,'VisualizationSourceKey'),'count'=>276]));
     invoke($module,'StoreVisualizationPoints',[95=>1,100=>'999',105=>'1']);
@@ -564,7 +567,7 @@ $tests['preferred WebSocket readings override Java and fall back without replaci
     withEEVPeer(static function(int $port) use($m,$id):void {
         $m->webTestPort=$port;invoke($m,'UpdateWebEEV');
         $reading=invoke($m,'GetVisualizationPointData','OutdoorTemperature');
-        check($reading['source']==='WebSocket' && $reading['value']===-3.5 && GetValue($id)===-3.5,'Preferred WebSocket did not override valid Java zero');
+        check($reading['source']==='Java' && $reading['value']===0.0 && GetValue($id)===-3.5,'WebSocket variable replaced valid Java zero on tile');
         check(invoke($m,'CurrentPointSource',15)==='WebSocket','Actual source did not follow the preference');
         $m->properties['IDListe']='[{"id":15,"enabled":true,"preferredSource":"java"}]';
         invoke($m,'PublishMeasurements');

@@ -127,9 +127,7 @@ trait LuxtronikConfiguration
             if(isset($this->SHISelections()[$id])) return $modbusSupport!==false || ($webSupport!==false && isset($this->WebDefinitions()[$id]));
             return $webSupport!==false;
         }));
-        $needed=$this->HybridMeasurementIDs()+$this->GetVisualizationExtraPointIDs();
-        if (!$this->ReadPropertyInteger('kwhin')) $needed[110310]=true;
-        if (!$this->ReadPropertyInteger('kwhout')) $needed += [151=>true,152=>true];
+        $needed=$this->RequiredMeasurements();
         $sourceCaptions=['java'=>'Java','websocket'=>'WebSocket','modbus'=>'Modbus/SHI'];
         foreach($measurements['values'] as &$row) {
             $available=$this->MeasurementEditorSources((int)$row['id']);

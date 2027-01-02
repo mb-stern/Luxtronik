@@ -139,17 +139,16 @@ trait LuxtronikModbusSHI
         if(!$this->ReadPropertyBoolean('InstanceStatus') || $this->InterfaceSupport('modbus')===false) return;
         $cycleStarted??=microtime(true);
         $writes=$this->SHIWritingEnabled();
-        $needed=$this->HybridMeasurementIDs()+$this->GetVisualizationExtraPointIDs();
-        foreach($this->MeasurementRows() as $row) if(!empty($row['enabled'])) $needed[(int)$row['id']]=true;
+        $needed=$this->RequiredMeasurements(true);
         if($writes) foreach($this->SHICatalog() as $point) if($point['bank']==='holding' && $this->SHIControlEnabled($point)) $needed[$point['selection']]=true;
         $requested=[];
         $catalog=$this->SHICatalog();
         foreach($this->SHISelections() as $id=>$point) {
             if(!isset($needed[$id])) continue;
-            if($preferredOnly && ($point['bank']==='holding' || ($this->MeasurementSourceOrder($id)[0]??'')!=='modbus')) continue;
+            if($preferredOnly && (!isset($needed[$id]['variable']) || $point['bank']==='holding' || ($this->MeasurementSourceOrder($id)[0]??'')!=='modbus')) continue;
             if($point['bank']==='holding') {
                 if(!$writes || !$this->SHIControlEnabled($point)) continue;
-            } elseif(!$this->ShouldReadMeasurement($id,'modbus')) continue;
+            } elseif(!$this->ShouldReadMeasurement($id,'modbus',$needed[$id])) continue;
             $requested[$point['key']]=$catalog[$point['key']];
             if($point['bank']==='holding' && $point['di']!==null) $requested['discrete:'.$point['di']]=$catalog['discrete:'.$point['di']];
         }
@@ -279,14 +278,20 @@ trait LuxtronikModbusSHI
     /** Only native measurements needed by the graphic, selected objects or configured meters. */
     private function HybridMeasurementIDs(): array
     {
-        $ids=$this->GetVisualizationRequiredPointIDs();
+        $ids=$this->InternalMeasurementIDs();
         foreach (json_decode($this->ReadPropertyString('IDListe'),true)??[] as $row) {
             $id=(int)($row['id']??0);
             if ($id>0 && $id<self::MAX_RESPONSE_VALUES && !empty($row['enabled'])) $ids[$id]=true;
         }
+        return $ids;
+    }
+
+    private function InternalMeasurementIDs(): array
+    {
+        $ids=$this->GetVisualizationRequiredPointIDs();
         $ids[18]=true; // Effective DHW target is always needed for native control feedback.
         $ids[257]=true;$ids[268]=true;
-        if ($this->ReadPropertyInteger('kwhin')>0) {$ids[151]=true;$ids[152]=true;}
+        if (!$this->ExternalMeterID('kwhout')) $ids += array_fill_keys(self::JAZ_HEAT_IDS, true);
         return $ids;
     }
 
@@ -333,7 +338,7 @@ trait LuxtronikModbusSHI
     private function GetHybridVisualizationPoint(string $ident): ?array
     {
         $id=$this->MeasurementIDForIdent($ident);
-        if($id!==null) return $this->MeasurementReading($id);
+        if($id!==null) return $this->InternalReading($id);
         return $this->UsesModbusWrite($ident)?$this->GetSHIVisualizationPoint($ident):null;
     }
 

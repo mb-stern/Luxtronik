@@ -89,37 +89,94 @@ trait LuxtronikDataSources
         };
     }
 
-    private function MeasurementReading(int $id): ?array
+    private function InternalReading(int $id): ?array
+    {
+        if (in_array($id, self::JAZ_HEAT_IDS, true) && !$this->ExternalMeterID('kwhout')) {
+            return $this->JAZHeatReadings()[$id] ?? null;
+        }
+        return $this->MeasurementReading($id, $this->MeasurementSources($id));
+    }
+
+    private const JAZ_HEAT_SOURCES = ['websocket', 'java'];
+
+    // The two protocols can report different totals. Never mix their heat counters.
+    private function JAZHeatReadings(): array
+    {
+        foreach (self::JAZ_HEAT_SOURCES as $source) {
+            $pair = [];
+            foreach (self::JAZ_HEAT_IDS as $id) {
+                if (!in_array($source, $this->MeasurementSources($id), true)) continue 2;
+                $reading = $this->MeasurementReading($id, [$source]);
+                if ($reading === null) continue 2;
+                $pair[$id] = $reading;
+            }
+            return $pair;
+        }
+        return [];
+    }
+
+    private function MeasurementReading(int $id, ?array $order = null): ?array
     {
         $ident=$this->MeasurementIdent($id);
         if($ident===null) return null;
-        foreach($this->MeasurementSourceOrder($id) as $source) {
+        foreach($order ?? $this->MeasurementSourceOrder($id) as $source) {
             $reading=$this->MeasurementFromSource($ident,$source);
             if($reading!==null) return $reading;
         }
         return null;
     }
 
-    /** Fetch a source only when no preferred source currently supplies this measurement. */
-    private function ShouldReadMeasurement(int $id,string $source): bool
+    /** Shared requests serve both consumers, even when their preferred sources differ. */
+    private function ShouldReadMeasurement(int $id, string $source, array $consumers): bool
+    {
+        if (isset($consumers['internal'])) {
+            $order = $this->MeasurementSources($id);
+            if (in_array($id, self::JAZ_HEAT_IDS, true)) {
+                $order = array_intersect(self::JAZ_HEAT_SOURCES, $order);
+            }
+            if ($this->SourceNeeded($id, $source, $order)) return true;
+        }
+        return isset($consumers['variable']) && $this->SourceNeeded($id, $source, $this->MeasurementSourceOrder($id));
+    }
+
+    private function SourceNeeded(int $id, string $source, array $order): bool
     {
         $ident=$this->MeasurementIdent($id);
         if($ident===null) return false;
-        foreach($this->MeasurementSourceOrder($id) as $candidate) {
+        foreach($order as $candidate) {
             if($candidate===$source) return true;
             if($candidate==='java' ? $this->JavaHasMeasurement($ident) : $this->MeasurementFromSource($ident,$candidate)!==null) return false;
         }
         return false;
     }
 
+    private function RequiredMeasurements(bool $modbus = false): array
+    {
+        $needed = [];
+        foreach ($this->InternalMeasurementIDs() as $id=>$_) $needed[$id]['internal'] = true;
+        foreach ([400001, 400002, 400020] as $id) $needed[$id]['internal'] = true;
+        if ($modbus && !$this->JavaHasMeasurement('Status_Zeile_1') && $this->InterfaceSupport('modbus') === true) {
+            $needed[110201]['internal'] = true;
+        }
+        if (!$this->ExternalMeterID('kwhin') && (!$modbus || (
+            $this->InterfaceSupport('modbus') === true
+            && (isset($this->WebEEVCache()['queriedAt']) || $this->InterfaceSupport('websocket') === false)
+            && $this->JAZCounter(false, false) !== null
+        ))) {
+            foreach (self::JAZ_ELECTRICITY_IDS as $id) $needed[$id]['internal'] = true;
+        }
+        foreach ($this->MeasurementRows() as $row) {
+            if (!empty($row['enabled'])) $needed[(int)$row['id']]['variable'] = true;
+        }
+        return $needed;
+    }
+
     private function UpdateMeasurementSupplements(): void
     {
         $cycleStarted=microtime(true);
         // A preferred Modbus value must be attempted before deciding whether WebSocket is needed.
-        $needed=$this->HybridMeasurementIDs()+$this->GetVisualizationExtraPointIDs();
-        foreach($this->MeasurementRows() as $row)
-            if(!empty($row['enabled'])) $needed[(int)$row['id']]=true;
-        foreach($needed as $id=>$_) if(($this->MeasurementSourceOrder($id)[0]??'')==='modbus') {
+        $needed=$this->RequiredMeasurements();
+        foreach($needed as $id=>$use) if(isset($use['variable']) && ($this->MeasurementSourceOrder($id)[0]??'')==='modbus') {
             $this->UpdateModbusSupplement(true,$cycleStarted);break;
         }
         $this->UpdateWebEEV($cycleStarted);
@@ -128,9 +185,10 @@ trait LuxtronikDataSources
         $this->LogControllerFaultChange();
         $this->PublishMeasurements();
         $this->RefreshDerivedMeasurements();
-        foreach($needed as $id=>$_) {
-            $reading=$this->MeasurementReading($id);
-            if($reading!==null) $this->SendDebug('Datenquelle',$reading['ident'].': '.$reading['source'].' = '.$reading['formatted'],0);
+        foreach($needed as $id=>$use) {
+            if (!isset($use['internal'])) continue;
+            $reading=$this->InternalReading($id);
+            if($reading!==null) $this->SendDebug('Datenquelle intern',$reading['ident'].': '.$reading['source'].' = '.$reading['formatted'],0);
         }
     }
 

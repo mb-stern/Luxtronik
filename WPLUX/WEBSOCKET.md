@@ -41,6 +41,30 @@ Hex-Adressen werden nicht fest gespeichert. Zuordnungen berücksichtigen Seite,
 Feldname und Einheit, etwa für HUP Ein/Aus und HUP Prozent. Ein angebotenes Feld
 bestätigt keinen verbauten Anlagenteil; auch ungenutzte Solarwerte können erscheinen.
 
+### Gleiche WebSocket-IDs auf verschiedenen Seiten
+
+Bei einer Messung am 02.01.2027 um 10:50:22 Uhr lieferte ein Luxtronik-Regler
+auf den Seiten **Wärmemenge** und **Leistungsaufnahme** dieselben Feld-IDs.
+Das Debugprotokoll zeigt für denselben Abfragezyklus folgende Zählerstände.
+
+| Feldname | WebSocket-ID | Wärmemenge | Leistungsaufnahme |
+|---|---|---:|---:|
+| Heizung | `0xae1d64` | 47.698,7 kWh | 321,3 kWh |
+| Warmwasser | `0xce8a64` | 8.588,2 kWh | 46,1 kWh |
+
+Hier stimmen sogar Feldname und Einheit überein. Erst die Seite unterscheidet
+die abgegebene Wärme vom verbrauchten Strom. Die Hex-IDs allein sind daher
+kein eindeutiger Schlüssel.
+
+Die WebSocket-Feld-IDs können sich auch am selben Regler **im laufenden Betrieb**
+ändern. Bei der nächsten dokumentierten Abfrage um 10:53:48 Uhr meldete derselbe
+Regler auf beiden Seiten `0xef30b4` für Heizung und `0xf3d59c` für Warmwasser.
+
+**Die Modul-IDs in der Istwertliste bleiben gleich.** Für Heizung und Warmwasser
+gelten weiterhin 151 und 152 für die Wärmemenge sowie 110312 und 110314 für den
+Stromverbrauch. Die Auswahl der Istwerte und der bevorzugten Datenquellen bleibt
+bei einem Wechsel der WebSocket-Feld-IDs erhalten.
+
 ## Diagnose in der Instanzkonfiguration
 
 **WebSocket-Ergänzung → Diagnose → Alle WebSocket-Werte prüfen und Bericht herunterladen**

@@ -182,10 +182,11 @@ Für die Animation zählt der Istwert; ein positiver Sollwert allein startet sie
 nicht. Das Relais dient nur bei fehlendem Istwert als Rückfall. Einheiten werden
 aus dem Modul übernommen; es erfolgt keine Umrechnung zwischen RPM und Hz.
 
-**Status, COP und JAZ** erscheinen im oberen Infobereich. COP/JAZ nutzen die eigenen
-Instanzvariablen `copfaktor` und `jazfaktor`, sobald sie vorhanden sind. Die Grafik übernimmt
-deren berechnete Werte und Live-Änderungen; Berechnung und Zählerkonfiguration
-bleiben im bestehenden Luxtronik-Modul.
+**Status, COP und JAZ** erscheinen im oberen Infobereich. Bei eingerichteter
+Wärmepumpe stammen die Messwerte und berechneten Faktoren aus den internen
+Daten des Moduls. Eigene Symcon-Variablen sind dafür nicht erforderlich.
+Explizit konfigurierte externe Quellen bleiben erhalten. Die Freigaben für
+Steueraktionen gelten unverändert.
 Beschriftungen und Werte verwenden dieselben Schriftstile wie die anderen
 Leistungsfelder. COP, JAZ und der aktuelle **Störungsstatus** stehen in einer
 gemeinsamen Zeile. Bei längeren Werten wird die Zeile innerhalb ihres verfügbaren
@@ -345,8 +346,8 @@ unverändert. Bei breiteren Ansichten erscheinen die Bauteilnamen wieder.
 
 Rechts neben COP und JAZ steht ein Symbol für den Störungsstatus. ✓ bedeutet OK,
 ⚠ eine aktive Störung und — einen fehlenden Status. Der Tooltip nennt den Zustand.
-Der Status nutzt die aktuelle SHI-Fehlernummer aus Register 10201, wenn das Modul
-sie bereits liest. Alternativ wertet es den Java-Hauptmenüstatus aus ID 117 aus.
+Der Status verwendet zuerst die Java-Anzeige (ID 117). Fehlt sie, kann eine
+bestätigte Modbus-Schnittstelle die aktuelle Fehlernummer aus Register 10201 liefern.
 Ein Klick öffnet die Meldungen der Wärmepumpe mit der aktuellen Fehlernummer,
 soweit sie verfügbar ist. Der Fehlerspeicher zeigt Datum, Fehlercode und
 Meldungstext aus WebSocket oder Java. Darunter stehen die Abschaltungen aus
