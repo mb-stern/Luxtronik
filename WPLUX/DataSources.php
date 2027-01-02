@@ -112,13 +112,30 @@ trait LuxtronikDataSources
         return false;
     }
 
+    private function RequiredMeasurements(bool $modbus = false): array
+    {
+        // Internal consumers request their inputs even without published objects.
+        $needed = $this->HybridMeasurementIDs();
+        if (!$this->ExternalMeterID('kwhin')) {
+            // Use a proven Modbus interface as a fallback after a WebSocket poll.
+            // A Java-only controller must not be probed for these registers.
+            $fallback = $modbus && isset($this->WebEEVCache()['queriedAt'])
+                && $this->InterfaceSupport('modbus') === true && $this->JAZCounter(false, false) !== null;
+            foreach (self::JAZ_ELECTRICITY_IDS as $id) {
+                if (!$modbus || $fallback || ($this->MeasurementSourceOrder($id)[0] ?? '') === 'modbus') $needed[$id] = true;
+            }
+        }
+        foreach ($this->MeasurementRows() as $row) {
+            if (!empty($row['enabled'])) $needed[(int)$row['id']] = true;
+        }
+        return $needed;
+    }
+
     private function UpdateMeasurementSupplements(): void
     {
         $cycleStarted=microtime(true);
         // A preferred Modbus value must be attempted before deciding whether WebSocket is needed.
-        $needed=$this->HybridMeasurementIDs()+$this->GetVisualizationExtraPointIDs();
-        foreach($this->MeasurementRows() as $row)
-            if(!empty($row['enabled'])) $needed[(int)$row['id']]=true;
+        $needed=$this->RequiredMeasurements();
         foreach($needed as $id=>$_) if(($this->MeasurementSourceOrder($id)[0]??'')==='modbus') {
             $this->UpdateModbusSupplement(true,$cycleStarted);break;
         }

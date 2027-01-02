@@ -139,8 +139,7 @@ trait LuxtronikModbusSHI
         if(!$this->ReadPropertyBoolean('InstanceStatus') || $this->InterfaceSupport('modbus')===false) return;
         $cycleStarted??=microtime(true);
         $writes=$this->SHIWritingEnabled();
-        $needed=$this->HybridMeasurementIDs()+$this->GetVisualizationExtraPointIDs();
-        foreach($this->MeasurementRows() as $row) if(!empty($row['enabled'])) $needed[(int)$row['id']]=true;
+        $needed=$this->RequiredMeasurements(true);
         if($writes) foreach($this->SHICatalog() as $point) if($point['bank']==='holding' && $this->SHIControlEnabled($point)) $needed[$point['selection']]=true;
         $requested=[];
         $catalog=$this->SHICatalog();
@@ -286,7 +285,7 @@ trait LuxtronikModbusSHI
         }
         $ids[18]=true; // Effective DHW target is always needed for native control feedback.
         $ids[257]=true;$ids[268]=true;
-        if ($this->ExternalMeterID('kwhin')>0) {$ids[151]=true;$ids[152]=true;}
+        if (!$this->ExternalMeterID('kwhout')) $ids += array_fill_keys(self::JAZ_HEAT_IDS, true);
         return $ids;
     }
 

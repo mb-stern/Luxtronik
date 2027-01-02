@@ -736,14 +736,10 @@ trait LuxtronikWebEEV
     /** Only requested objects and graphic readings that the preferred source cannot supply. */
     private function WebRequestedDefinitions(): array
     {
-        $needed=$this->HybridMeasurementIDs()+$this->GetVisualizationExtraPointIDs();
-        if (!$this->ExternalMeterID('kwhin')) $needed[110310]=true;
-        if (!$this->ExternalMeterID('kwhout')) $needed += [151=>true,152=>true];
+        $needed=$this->RequiredMeasurements();
         $needed[400001]=true;
         $needed[400002]=true;
         $needed[400020]=true;
-        foreach($this->MeasurementRows() as $row)
-            if(!empty($row['enabled'])) $needed[(int)$row['id']]=true;
         $requested=[];
         foreach($this->WebDefinitions() as $id=>$definition)
             if(isset($needed[$id]) && !$this->WebPrimaryHasValue($definition)) $requested[$definition['ident']]=$definition;

@@ -821,6 +821,24 @@ $tests['separate control selection creates variables while disabled and migrates
     check($m->properties['CommunicationMode']==='java','Selecting a control enabled Modbus writing');
 };
 
+$tests['JAZ reads both electricity registers without objects after a WebSocket failure'] = static function():void {
+    $requests=withSHI(static function(Luxtronik $m):void {
+        $m->properties['CommunicationMode']='java';
+        $m->properties['IDListe']='[{"id":110312,"enabled":false,"preferredSource":"websocket"},{"id":110314,"enabled":false,"preferredSource":"websocket"}]';
+        invoke($m,'RememberFirmwareString','3.90.2');
+        invoke($m,'SetBuffer','JavaAvailability',json_encode(['source'=>invoke($m,'VisualizationSourceKey'),'count'=>276]));
+        invoke($m,'StoreVisualizationPoints',[151=>350.0,152=>50.0]);
+        invoke($m,'SetBuffer','WebEEVCache',json_encode(['source'=>invoke($m,'WebEEVSourceKey'),
+            'error'=>'timeout','queriedAt'=>microtime(true),'values'=>[]]));
+        invoke($m,'UpdateModbusSupplement');
+        check($m->attributes['start_kwh_in']==100.0 && $m->attributes['start_value_out']==400.0,'Missing paired fallback baseline');
+        foreach ([110312,110314] as $id) {
+            check(@$m->GetIDForIdent(invoke($m,'MeasurementIdent',$id))===false,'Fallback created an optional meter');
+        }
+    },['input'=>[10312=>750,10314=>250]]);
+    check(array_column($requests,'address')===[10312,10314] && array_column($requests,'function')===[4,4],'Unexpected JAZ requests');
+};
+
 $tests['preferred Modbus prefetch shares fresh readings with control polling and does not keep ageing values alive'] = static function():void {
     $requests=withSHI(static function(Luxtronik $m):void {
         $m->properties['IDListe']='[{"id":15,"enabled":true,"preferredSource":"modbus"},{"id":110310,"enabled":true}]';

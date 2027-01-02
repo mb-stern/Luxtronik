@@ -182,10 +182,11 @@ Für die Animation zählt der Istwert; ein positiver Sollwert allein startet sie
 nicht. Das Relais dient nur bei fehlendem Istwert als Rückfall. Einheiten werden
 aus dem Modul übernommen; es erfolgt keine Umrechnung zwischen RPM und Hz.
 
-**Status, COP und JAZ** erscheinen im oberen Infobereich. COP/JAZ nutzen die eigenen
-Instanzvariablen `copfaktor` und `jazfaktor`, sobald sie vorhanden sind. Die Grafik übernimmt
-deren berechnete Werte und Live-Änderungen; Berechnung und Zählerkonfiguration
-bleiben im bestehenden Luxtronik-Modul.
+**Status, COP und JAZ** erscheinen im oberen Infobereich. Bei eingerichteter
+Wärmepumpe stammen die Messwerte und berechneten Faktoren aus den internen
+Daten des Moduls. Eigene Symcon-Variablen sind dafür nicht erforderlich.
+Explizit konfigurierte externe Quellen bleiben erhalten. Die Freigaben für
+Steueraktionen gelten unverändert.
 Beschriftungen und Werte verwenden dieselben Schriftstile wie die anderen
 Leistungsfelder. COP, JAZ und der aktuelle **Störungsstatus** stehen in einer
 gemeinsamen Zeile. Bei längeren Werten wird die Zeile innerhalb ihres verfügbaren

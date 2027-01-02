@@ -4172,7 +4172,7 @@ SYMC0N_HEATPUMP_JAVASCRIPT;
         return self::VISUALIZATION_EXTRA_IDENT_MAP[$property] ?? self::LUXTRONIK_IDENT_MAP[$property] ?? [];
     }
 
-    private function GetVisualizationVariableID(string $property): int
+    private function GetVisualizationVariableID(string $property, bool $includeOwn = true): int
     {
         if ($property === 'InputPower') {
             $id = $this->ExternalMeterID('kwin');
@@ -4181,7 +4181,7 @@ SYMC0N_HEATPUMP_JAVASCRIPT;
         if (preg_match('/^(SupplyTemperatureHeating|RefluxTemperatureHeating|HeatingCircuitPumpRunning|HeatingCircuitPumpValue)([1-3])$/D', $property, $match)
             && !in_array($property, ['HeatingCircuitPumpRunning1','HeatingCircuitPumpValue1'], true)
             && !$this->ReadPropertyBoolean('VisualizationHeatingCircuit' . $match[2])) return 0;
-        $idents = $this->GetVisualizationIdents($property);
+        $idents = $includeOwn ? $this->GetVisualizationIdents($property) : [];
         foreach ($idents as $ident) {
             $id = @$this->GetIDForIdent($ident);
             if ($id !== false && IPS_VariableExists($id)) {
@@ -4194,6 +4194,7 @@ SYMC0N_HEATPUMP_JAVASCRIPT;
             && !in_array($property, ['ThermalSolarPump','HeatPumpReturnTemperature','TankTempHPMiddle','SupplyTemperatureHeating2','SupplyTemperatureHeating3'], true)) return 0;
         $configured = $this->ReadPropertyInteger($property);
         if ($configured <= 0 || !IPS_VariableExists($configured)) return 0;
+        if (!$includeOwn && IPS_GetParent($configured) === $this->InstanceID) return 0;
         // A legacy binding to the common WP sensor is no longer a circuit measurement.
         if (str_starts_with($property, 'SupplyTemperatureHeating')
             && (IPS_GetObject($configured)['ObjectIdent'] ?? '') === 'Vorlauftemperatur_Heizkreis') return 0;
@@ -4660,19 +4661,26 @@ SYMC0N_HEATPUMP_JAVASCRIPT;
         if (preg_match('/^(SupplyTemperatureHeating|RefluxTemperatureHeating|HeatingCircuitPumpRunning|HeatingCircuitPumpValue)([1-3])$/D', $property, $match)
             && !in_array($property, ['HeatingCircuitPumpRunning1','HeatingCircuitPumpValue1'], true)
             && !$this->ReadPropertyBoolean('VisualizationHeatingCircuit' . $match[2])) return null;
+        if ($property === 'ComputedCOP' || $property === 'ComputedJAZ') {
+            $ident = $property === 'ComputedCOP' ? 'copfaktor' : 'jazfaktor';
+            $reading = json_decode($this->GetBuffer('Efficiency_'.$ident), true);
+            if (($reading['source'] ?? null) === $this->EfficiencySource($ident)) {
+                $value = $reading['value'];
+                $id = @$this->GetIDForIdent($ident);
+                return ['variableId'=>$id !== false && IPS_VariableExists($id) ? $id : 0,
+                    'ident'=>$ident, 'value'=>$value, 'formatted'=>number_format($value, 1, '.', ''),
+                    'unit'=>'', 'binary'=>false, 'source'=>'internal'];
+            }
+        }
         foreach($this->GetVisualizationIdents($property) as $ident) {
             $point=$this->InternalControlReading($ident)??$this->GetHybridVisualizationPoint($ident);
             if($point!==null) return $point;
         }
-        // Existing own/external assignments remain compatible when no internal reading is available.
-        $id = $this->GetVisualizationVariableID($property);
+        // Only an unconfigured preview may use local objects as sample data.
+        // Live tiles accept explicit external bindings, never stale measurement objects.
+        $preview = !$this->DeviceAddressConfigured() && $this->GetBuffer('JavaAvailability') === '' && $this->SHICache() === [];
+        $id = $this->GetVisualizationVariableID($property, $preview);
         if ($id <= 0 || !IPS_VariableExists($id)) return null;
-        $availability=json_decode($this->GetBuffer('JavaAvailability'),true)??[];
-        if((($availability['source']??'')===$this->VisualizationSourceKey() || $this->SHICache()!==[]) && IPS_GetParent($id)===$this->InstanceID) {
-            foreach($this->GetVisualizationIdents($property) as $ident) foreach(self::DATA_POINT_CONFIG as $nativeID=>$native) {
-                if($native['name']===$ident && !$this->JavaHasMeasurement($ident)) return null;
-            }
-        }
         return ['variableId' => $id, 'ident' => (string)(IPS_GetObject($id)['ObjectIdent'] ?? ''),
             'value' => GetValue($id), 'formatted' => GetValueFormatted($id), 'unit' => $this->GetVariableUnit($id), 'binary' => false];
     }
@@ -4760,11 +4768,6 @@ SYMC0N_HEATPUMP_JAVASCRIPT;
             }
         }
         return ['available' => $available, 'source' => $available ? 'Java' : null, 'entries' => $entries];
-    }
-
-    private function GetVisualizationExtraPointIDs(): array
-    {
-        return []; // No mixer-pump status is needed for the direct circuit.
     }
 
     private function VisualizationHeaterPower(int $number): ?array
